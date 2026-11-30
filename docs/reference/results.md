@@ -11,6 +11,7 @@ This page lists the `result` value of each source. It also lists the fields that
 | `monitor` | by-id | map with the full Monitor JSON | `result.overall_state == 'Alert'` |
 | `slo` | search | map with `result.slos[].overall_status[].{state, error_budget_remaining, ...}` | `any(result.slos, {any(.overall_status, {.state == 'breached'})})` |
 | `slo` | by-id | `float64` SLI value. `nil` for no data. | `result >= 99.9` |
+| `gate` | | map with Datadog's evaluation result: `gate_status` (`pass` or `fail`), `rules[].{name, status, reason, dry_run}`, `dry_run`, `evaluation_id`, `evaluation_url`, `gate_id` | `result.gate_status == "pass"`, or for one rule `all(result.rules, {.name != "fdd" \|\| .status == "pass"})` |
 
 Map results use the field names of the Datadog API JSON. A field that the Datadog response leaves out is missing from the map, and an empty list stays an empty list. The plugin drops `counts.tag` from monitor search results.
 
@@ -33,10 +34,13 @@ The plugin fills these fields of each entry in `status.metricResults[].measureme
 
 | Key | Sources | Value |
 |---|---|---|
-| `source` | All | `metrics`, `monitor`, or `slo`. |
-| `cache` | All | `fresh` for a new call, `coalesced` for a call shared with concurrent measurements, `cached` for a stored result. |
+| `source` | All | `metrics`, `monitor`, `slo`, or `gate`. |
+| `cache` | All but `gate` | `fresh` for a new call, `coalesced` for a call shared with concurrent measurements, `cached` for a stored result. |
 | `apiVersion` | `metrics` | `v1` or `v2`. |
 | `mode` | `monitor`, `slo` | `search` or `id`. |
+| `evaluation_id`, `evaluation_url` | `gate` | The Datadog evaluation and the link to it. `evaluation_url` appears with the first result read. |
+| `gate_status` | `gate` | `pending` before the result exists, then `in_progress`, `pass`, or `fail`. |
+| `rule.<name>.status`, `rule.<name>.reason` | `gate` | The status and reason of each rule, updated while the gate is `in_progress`. |
 | `resolvedQuery` | `metrics`, and search mode of `monitor` and `slo` | The query that the plugin sent, after it merged `tags`. For v2 metrics, a map from query name to query, for example `map[a:sum:trace.http.request.hits{service:my-cool-service}.as_count()]`. |
 
 ## Metric metadata keys
@@ -45,5 +49,5 @@ The plugin also fills `status.metricResults[].metadata` once for each metric:
 
 | Key | Value |
 |---|---|
-| `source` | `metrics`, `monitor`, or `slo`. |
+| `source` | `metrics`, `monitor`, `slo`, or `gate`. |
 | `tags` | The `tags` list, for example `[service:my-cool-service env:production]`. For an empty `tags` list, the key is missing. |

@@ -1,0 +1,36 @@
+# Datadog Deployment Gate (preview): one gate evaluation per analysis run,
+# with inline rules. Remove `configuration` to use the gate preconfigured in
+# Datadog for this service, env and identifier.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: datadog-gate
+spec:
+  args:
+    - name: version
+  metrics:
+    - name: deployment-gate
+      # No interval: one measurement, which stays Running until Datadog
+      # returns pass or fail (or maxWait ends it).
+      successCondition: result.gate_status == "pass"
+      provider:
+        plugin:
+          argoproj-labs/rollouts-plugin-metric-datadog:
+            gate:
+              service: checkout
+              env: production
+              version: "{{args.version}}"
+              maxWait: 1h
+              configuration:
+                dry_run: false
+                rules:
+                  - type: monitor
+                    name: checkout-monitors
+                    options:
+                      query: "service:checkout env:production"
+                      duration: 300
+                      fail_on_no_groups_found: true
+                  - type: faulty_deployment_detection
+                    name: fdd
+                    options:
+                      duration: 900
