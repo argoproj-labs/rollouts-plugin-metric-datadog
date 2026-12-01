@@ -19,8 +19,11 @@ func (e *TransientError) Error() string { return e.Err.Error() }
 func (e *TransientError) Unwrap() error { return e.Err }
 
 // MarkTransient wraps err in a TransientError when resp or err shows that
-// Datadog is unavailable. Anything else, including DNS and TLS failures that
-// usually mean a misconfigured address, is returned unchanged so it fails closed.
+// Datadog is unavailable. Anything else, such as an unknown host, a refused
+// connection, or a bad certificate, is returned unchanged so it fails closed.
+// Only the error type is checked, not the step that failed, so a timeout or EOF
+// during DNS, dial, or the TLS handshake (for example, blocked egress) is still
+// marked transient.
 func MarkTransient(err error, resp *http.Response) error {
 	if err == nil {
 		return nil

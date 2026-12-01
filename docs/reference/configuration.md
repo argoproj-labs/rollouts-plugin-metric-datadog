@@ -86,7 +86,7 @@ The SDK retries 429 and 5xx responses up to `retry.maxRetries` times. On a 429 r
 
 ## Datadog errors (onError)
 
-`onError` sets the measurement phase when Datadog itself fails. A Datadog failure is a 5xx response, a 429 response after the SDK retries, a timeout, or a dropped connection.
+If Datadog itself fails, `onError` sets the measurement phase. A Datadog failure is a 5xx response, a 429 response after the SDK retries, a timeout, or a dropped connection.
 
 | Value | Phase | Rollout effect |
 |---|---|---|
@@ -96,7 +96,9 @@ The SDK retries 429 and 5xx responses up to `retry.maxRetries` times. On a 429 r
 
 For all three values, the measurement keeps the error text in `message` and sets `metadata.error_class` to `datadog`. An operator can then see that a pass was not a real pass.
 
-Setup errors always give `Error`, whatever the value of `onError`. A setup error is a bad configuration, missing credentials, or a 400, 401, 403, or 404 response. A DNS failure, a TLS failure, or a refused connection is also a setup error, because it usually means a wrong `address`. If a condition cannot evaluate the result, the phase is also `Error`.
+Setup errors always give `Error`, whatever the value of `onError`. A setup error is a bad configuration, missing credentials, or a 400, 401, 403, or 404 response. An unknown host, a refused connection, or a certificate error is also a setup error, because it usually means a wrong `address`. If a condition cannot evaluate the result, the phase is also `Error`.
+
+The plugin cannot detect a blocked network path. If a firewall, a NetworkPolicy, or a service mesh drops traffic to Datadog, the plugin sees a timeout or a dropped connection. It treats this as a Datadog failure, so the phase follows `onError`. Before you set `inconclusive` or `pass`, run one analysis with `onError: error` to make sure that Datadog is reachable.
 
 Two Argo Rollouts defaults change the effect of `onError`:
 
