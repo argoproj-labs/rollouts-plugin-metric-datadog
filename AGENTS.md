@@ -96,7 +96,7 @@ Dependabot ignores this dependency for the same reason. See `.github/dependabot.
 
 ### Errors must be `MarkMeasurementError`, never `Failed`
 
-Any error in `Run()` must produce an `Error` measurement phase, not `Failed`. `failureLimit` defaults to 0. If you map a Datadog throttle to `Failed`, the rollout aborts on infrastructure flakiness instead of a real regression.
+Except for the Datadog-side errors below, any error in `Run()` must produce an `Error` measurement phase, not `Failed`. `failureLimit` defaults to 0. If you map a Datadog throttle to `Failed`, the rollout aborts on infrastructure flakiness instead of a real regression.
 
 Datadog-side errors (marked with `ddinternal.MarkTransient`) follow the `onError` option, which allows only `Error`, `Inconclusive`, or `Successful`.
 
