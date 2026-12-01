@@ -18,11 +18,13 @@ data:
       sha256: "<sha256 of the binary>"
 ```
 
-If your controller nodes are arm64, use the `linux-arm64` binary. To get the checksum, download the binary from the [releases page](https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases). Then run this command:
+If your controller nodes are arm64, use the `linux-arm64` binary. To get the checksum, copy the line for your binary from the `checksums.txt` file of the release. Run this command to print it:
 
 ```bash
-sha256sum rollouts-plugin-metric-datadog-linux-amd64
+curl -sL https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases/download/v0.1.0/checksums.txt | grep linux-amd64
 ```
+
+Releases before v0.2.0 have no `checksums.txt`. For those releases, download the binary and run `sha256sum` on it.
 
 After you apply the ConfigMap, restart the controller.
 
@@ -41,11 +43,11 @@ The controller downloads the plugin again each time its pod starts. If GitHub is
 
 The plugin runs as a child process of the controller and reads Secrets through the controller ServiceAccount. The standard cluster-wide install gives the `argo-rollouts` ClusterRole `get`, `list`, and `watch` on Secrets in all namespaces. With that install, you need no additional RBAC, for the default `datadog` Secret (step 3 in [configuration.md](../reference/configuration.md#credential-resolution-order)) and for `secretRef.namespaced: true`.
 
-CAUTION: Treat "can author AnalysisTemplates in namespace N" as "can read all Secrets in N". The `secretRef.name` value is unrestricted, so with `namespaced: true` anyone who can author AnalysisTemplates or AnalysisRuns in a namespace can make the controller read any Secret there and send its `api-key` and `app-key` to Datadog. To limit this, restrict Secret names by naming convention, label selector, or an admission policy (for example OPA or Kyverno) that rejects unknown `secretRef.name` values.
+CAUTION: Treat "can author AnalysisTemplates in namespace N" as "can read all Secrets in N". The `secretRef.name` value is unrestricted. If a metric sets `namespaced: true`, anyone who can author AnalysisTemplates or AnalysisRuns in a namespace can make the controller read any Secret there. The plugin then sends its `api-key` and `app-key` to Datadog. To limit this, restrict Secret names by naming convention, label selector, or an admission policy (for example OPA or Kyverno) that rejects unknown `secretRef.name` values.
 
 ### Narrowed Secret access
 
-If you narrowed the controller ServiceAccount to Secrets in its own namespace, the default `datadog` Secret still works. If a metric uses `secretRef.namespaced: true`, the plugin reads the named Secret from the AnalysisRun's namespace, so you must grant the controller `get` on Secrets in each of those namespaces.
+If you narrowed the controller ServiceAccount to Secrets in its own namespace, the default `datadog` Secret still works. If a metric uses `secretRef.namespaced: true`, the plugin reads the named Secret from the AnalysisRun's namespace. You must then grant the controller `get` on Secrets in each of those namespaces.
 
 Example RBAC for one namespace:
 

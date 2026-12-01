@@ -15,6 +15,8 @@ jobs:
       - run: go mod download
       - name: Build release binaries
         run: make release
+      - name: Write checksums
+        run: cd dist && sha256sum rollouts-plugin-metric-datadog-* > checksums.txt
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: dist/*

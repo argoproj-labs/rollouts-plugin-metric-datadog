@@ -58,6 +58,20 @@ git config core.hooksPath .githooks
 ## Submitting changes
 
 1. Fork the repo and create a branch from `main`.
-2. Make your changes and ensure `make test`, `make vet`, and `golangci-lint run` all pass.
+2. Make your changes. Make sure that `make test`, `make vet`, and `golangci-lint run` all pass.
 3. Sign off every commit (see above).
 4. Open a pull request. CI runs the same checks.
+
+## Releasing
+
+When you push a tag that starts with `v`, the release workflow builds the four binaries and `checksums.txt`. Then it publishes them as a GitHub release.
+
+To cut a beta from `main`, tag the latest `main` commit and push the tag:
+
+```bash
+git fetch origin
+git tag v0.2.0-beta.1 origin/main
+git push origin v0.2.0-beta.1
+```
+
+If the tag contains `-alpha`, `-beta`, or `-rc`, the workflow marks the release as a prerelease. GitHub never shows a prerelease as the latest release. Argo Rollouts can download a prerelease binary, but it cannot download a draft release binary without a token.
