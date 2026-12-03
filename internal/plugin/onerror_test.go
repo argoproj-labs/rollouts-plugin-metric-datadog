@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
@@ -65,6 +66,7 @@ func TestRun_OnErrorAgainstRealServer(t *testing.T) {
 	} {
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"errors":["datadog says why"]}`))
 		}))
 		g := &RpcPlugin{
 			LogCtx:       *log.WithField("test", t.Name()),
@@ -82,5 +84,6 @@ func TestRun_OnErrorAgainstRealServer(t *testing.T) {
 		ts.Close()
 		assert.Equal(t, want, out.Phase, "status %d: %s", status, out.Message)
 		assert.Contains(t, out.Message, fmt.Sprint(status))
+		assert.True(t, strings.HasSuffix(out.Message, ": datadog says why"), out.Message)
 	}
 }
