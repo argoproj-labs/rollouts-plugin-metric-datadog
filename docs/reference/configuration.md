@@ -61,7 +61,7 @@ The plugin resolves credentials in this order. The first match wins.
 
 All Secrets must have the `api-key` and `app-key` keys. An optional `address` key overrides the endpoint URL.
 
-If the Secret has an `address` key, that address overrides `site` in every template that uses the Secret. The plugin logs no warning. Only an `address` in the template wins over it. `DD_ADDRESS` works the same way.
+If the Secret has an `address` key, that address overrides `site` in every template that uses the Secret. The plugin logs no warning. `DD_ADDRESS` works the same way.
 
 CAUTION: Treat "can author AnalysisTemplates in namespace N" as "can read all Secrets in N". The `secretRef.name` value is unrestricted, so with `namespaced: true` anyone who can author AnalysisTemplates or AnalysisRuns in a namespace can make the controller read any Secret there and send its `api-key` and `app-key` to Datadog. To limit this, restrict Secret names by naming convention, label selector, or an admission policy (for example OPA or Kyverno) that rejects unknown `secretRef.name` values. See [install.md](../how-to/install.md#rbac) for details.
 
