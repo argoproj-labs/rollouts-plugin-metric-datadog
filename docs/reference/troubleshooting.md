@@ -28,7 +28,8 @@ In the tables, `<ns>`, `<name>`, and similar words stand for values from your co
 | `reading secret <ns>/<name>: ... forbidden ...` | The controller ServiceAccount cannot read Secrets in that namespace. | Grant the access. See [Install the plugin](../how-to/install.md#rbac). |
 | `secret <ns>/<name> missing api-key/app-key` | The Secret has no `api-key` key or no `app-key` key, or one of them is empty. | Add both keys to the Secret. |
 | `DD_API_KEY set but DD_APP_KEY missing` | The controller has `DD_API_KEY` in its environment but not `DD_APP_KEY`. | Set `DD_APP_KEY` on the controller, or remove `DD_API_KEY`. |
-| `address "<value>" uses scheme "http"; only https is allowed ...` | `address`, the Secret `address` key, or `DD_ADDRESS` starts with `http://`. | Use an `https://` URL. |
+| `address is not supported in the template: ...` | The template sets `address`. A template cannot choose the host that receives the keys. | Move the address to the `address` key of the Secret, or to `DD_ADDRESS` on the controller. |
+| `address "<value>" uses scheme "http"; only https is allowed ...` | The Secret `address` key or `DD_ADDRESS` starts with `http://`. | Use an `https://` URL. |
 | `address "<value>" must be a full URL with scheme and host` | The address has no scheme or no host, for example `api.datadoghq.com`. | Use a full URL such as `https://api.datadoghq.com`. |
 | `invalid address "<value>": ...` | The address is not a valid URL. | Fix the URL. |
 

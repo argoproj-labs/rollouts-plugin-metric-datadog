@@ -12,7 +12,6 @@ import (
 func baseMetricsCfg() *config.Config {
 	return &config.Config{
 		Site:    "datadoghq.com",
-		Address: "",
 		Metrics: &config.MetricsConfig{APIVersion: "v2", Query: "avg:cpu{*}"},
 	}
 }
@@ -22,11 +21,10 @@ func baseMetricsCfg() *config.Config {
 // query "avg:cpu{*}" is stable across calls; we pin now so the window bucket
 // is deterministic.
 func buildKey(cfg *config.Config, runNS, controllerNS string, now time.Time) string {
-	// mirror Run(): ds.Key(cfg) + "|site=" + ... + "|addr=" + ... + "|cred=" + ... + "|win=" + ...
+	// mirror Run(): ds.Key(cfg) + "|site=" + ... + "|cred=" + ... + "|win=" + ...
 	// For a metrics source, Key() returns a hash of the query+tags+apiVersion.
-	// We don't call the real datasource here; instead we use credKey directly
-	// and test addr isolation separately.
-	return cfg.Site + "|addr=" + cfg.Address + "|cred=" + credKey(cfg, runNS, controllerNS)
+	// We don't call the real datasource here; instead we use credKey directly.
+	return cfg.Site + "|cred=" + credKey(cfg, runNS, controllerNS)
 }
 
 // TestCredKey_DefaultWhenNoSecretRef verifies that two configs with no secretRef
@@ -39,18 +37,6 @@ func TestCredKey_DefaultWhenNoSecretRef(t *testing.T) {
 	assert.Equal(t, "default", credKey(cfgA, "ns-a", "argo-rollouts"))
 	assert.Equal(t, credKey(cfgA, "ns-a", "argo-rollouts"), credKey(cfgB, "ns-b", "argo-rollouts"),
 		"two configs with no secretRef must produce the same credKey regardless of run namespace")
-}
-
-// TestCacheKey_AddressDifferentiatesKey verifies that two configs identical
-// except for Address produce different cache keys (isolation bug FIX 1).
-func TestCacheKey_AddressDifferentiatesKey(t *testing.T) {
-	cfgA := baseMetricsCfg()
-	cfgB := baseMetricsCfg()
-	cfgB.Address = "https://proxy.internal"
-
-	keyA := buildKey(cfgA, "argo-rollouts", "argo-rollouts", time.Now())
-	keyB := buildKey(cfgB, "argo-rollouts", "argo-rollouts", time.Now())
-	assert.NotEqual(t, keyA, keyB, "different Address must produce different cache keys")
 }
 
 // TestCacheKey_SecretRefDifferentiatesKey verifies that two configs identical
@@ -68,18 +54,18 @@ func TestCacheKey_SecretRefDifferentiatesKey(t *testing.T) {
 }
 
 // TestCacheKey_SameAccountSameKey verifies that two configs with the same
-// account (same/empty address, no secretRef) from different rollouts produce
+// account (no secretRef) from different rollouts produce
 // the SAME key, preserving cross-rollout cache coalescing (Fix #7).
 func TestCacheKey_SameAccountSameKey(t *testing.T) {
 	now := time.Now()
 	cfgA := baseMetricsCfg()
 	cfgB := baseMetricsCfg()
 
-	// Same site, same (empty) address, no secretRef — different run namespaces.
+	// Same site, no secretRef — different run namespaces.
 	keyA := buildKey(cfgA, "ns-rollout-a", "argo-rollouts", now)
 	keyB := buildKey(cfgB, "ns-rollout-b", "argo-rollouts", now)
 	assert.Equal(t, keyA, keyB,
-		"two configs with the same account (no secretRef, same address) must produce the same key regardless of which rollout runs them")
+		"two configs with the same account (no secretRef) must produce the same key regardless of which rollout runs them")
 }
 
 // TestCredKey_NamespacedUsesRunNamespace verifies that when secretRef.namespaced
