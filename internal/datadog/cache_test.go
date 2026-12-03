@@ -33,6 +33,31 @@ func TestCache_CoalescesConcurrent(t *testing.T) {
 	assert.Equal(t, int64(1), atomic.LoadInt64(&calls)) // all calls collapsed into one
 }
 
+func TestCache_OnlyTheCallerThatRanIsFresh(t *testing.T) {
+	c := NewCache(CacheOptions{Enabled: true, TTL: time.Minute})
+	fn := func() (interface{}, map[string]string, error) {
+		time.Sleep(50 * time.Millisecond)
+		return 1.0, nil, nil
+	}
+	var mu sync.Mutex
+	sources := map[string]int{}
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, src, err := c.Do(context.Background(), "k", false, fn)
+			require.NoError(t, err)
+			mu.Lock()
+			sources[src]++
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	assert.Equal(t, 1, sources["fresh"], sources)
+	assert.GreaterOrEqual(t, sources["coalesced"], 1, sources)
+}
+
 func TestCache_TTLHit(t *testing.T) {
 	c := NewCache(CacheOptions{Enabled: true, TTL: time.Minute})
 	var calls int64

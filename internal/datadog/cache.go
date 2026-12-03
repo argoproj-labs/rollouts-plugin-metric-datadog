@@ -87,7 +87,11 @@ func (c *Cache) Do(ctx context.Context, key string, fresh bool, fn func() (inter
 		}
 	}
 
-	res, err, shared := c.group.Do(key, func() (interface{}, error) {
+	// singleflight reports shared=true to every caller, including the one
+	// whose fn ran, so track that caller here.
+	ran := false
+	res, err, _ := c.group.Do(key, func() (interface{}, error) {
+		ran = true
 		v, meta, e := fn()
 		if e != nil {
 			return nil, e
@@ -101,9 +105,9 @@ func (c *Cache) Do(ctx context.Context, key string, fresh bool, fn func() (inter
 		return nil, nil, "", err
 	}
 	dr := res.(doResult)
-	src := "fresh"
-	if shared {
-		src = "coalesced"
+	src := "coalesced"
+	if ran {
+		src = "fresh"
 	}
 	return dr.value, dr.meta, src, nil
 }
