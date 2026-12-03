@@ -4,7 +4,7 @@ The plugin reads Datadog keys from Kubernetes Secrets or environment variables i
 
 ## Why the plugin reads the keys itself
 
-With the built-in `web` provider, an AnalysisTemplate passes the API key and the application key through `args` into HTTP headers. The keys then appear in the AnalysisRun objects. This plugin reads the keys itself, so they never enter a Rollout, AnalysisTemplate, or AnalysisRun.
+With the built-in `web` provider, an AnalysisTemplate passes the API key and the application key through `args` into HTTP headers. Argo Rollouts reads those `args` from a Secret in the namespace of each AnalysisRun, so each Rollout namespace needs a copy of the keys. This plugin reads the keys itself, so templates need no credential `args` and no copies of the Secret.
 
 ## Why the resolution order looks like this
 
