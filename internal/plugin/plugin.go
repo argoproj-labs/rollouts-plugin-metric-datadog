@@ -123,6 +123,7 @@ func (g *RpcPlugin) Run(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metri
 		r, err = ds.Query(ctx, client, cfg)
 		value, meta, src = r.Value, r.Metadata, "fresh"
 	}
+	err = ddinternal.WithReason(err)
 	var te *ddinternal.TransientError
 	if errors.As(err, &te) {
 		return finish(onDatadogError(cfg.OnError, m, err))

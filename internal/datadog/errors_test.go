@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,4 +87,37 @@ func TestMarkTransient_KeepsMessage(t *testing.T) {
 	assert.Equal(t, inner.Error(), err.Error())
 	assert.ErrorIs(t, err, inner)
 	assert.Nil(t, MarkTransient(nil, nil))
+}
+
+func TestWithReason(t *testing.T) {
+	long := strings.Repeat("x", 500)
+	cases := []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{400, `{"errors":["Query parsing error"]}`, "400 Bad Request: Query parsing error"},
+		{403, `{"errors":["Forbidden","Failed permission authorization checks"]}`, "403 Forbidden: Forbidden; Failed permission authorization checks"},
+		{403, "<html>\n  <b>denied</b>\n</html>\n", "403 Forbidden: <html> <b>denied</b> </html>"},
+		{400, "", "400 Bad Request"},
+		{400, long, "400 Bad Request: " + long[:maxReasonLen] + "..."},
+		{503, `{"errors":["Service unavailable"]}`, "503 Service Unavailable: Service unavailable"},
+	}
+	for _, tc := range cases {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		marked := callMonitor(t, ts.URL)
+		ts.Close()
+		err := WithReason(marked)
+		assert.Equal(t, tc.want, err.Error(), "status %d", tc.status)
+		// The transient mark must survive, so onError still applies.
+		var te *TransientError
+		assert.Equal(t, errors.As(marked, &te), errors.As(err, &te), "status %d", tc.status)
+	}
+
+	plain := errors.New("reading secret argo-rollouts/x: not found")
+	assert.Equal(t, plain, WithReason(plain))
+	assert.Nil(t, WithReason(nil))
 }

@@ -2,12 +2,21 @@ package datadog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"syscall"
+
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 )
+
+// maxReasonLen caps the Datadog error text that WithReason adds, because the
+// measurement message is stored in the AnalysisRun status.
+const maxReasonLen = 200
 
 // TransientError marks an error caused by Datadog itself being unavailable
 // (5xx, 429 after SDK retries, timeout, dropped connection), as opposed to a
@@ -44,4 +53,30 @@ func isTransient(err error, resp *http.Response) bool {
 		errors.Is(err, syscall.ECONNRESET) ||
 		errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, io.EOF)
+}
+
+// WithReason appends Datadog's error text to err when Datadog answered with an
+// error, for example "400 Bad Request: Query parsing error". The SDK error
+// text has only the status line and keeps the response body in ErrorBody.
+// Any other error is returned unchanged.
+func WithReason(err error) error {
+	var apiErr datadog.GenericOpenAPIError
+	if !errors.As(err, &apiErr) {
+		return err
+	}
+	reason := string(apiErr.ErrorBody)
+	var body struct {
+		Errors []string `json:"errors"`
+	}
+	if json.Unmarshal(apiErr.ErrorBody, &body) == nil && len(body.Errors) > 0 {
+		reason = strings.Join(body.Errors, "; ")
+	}
+	reason = strings.Join(strings.Fields(reason), " ")
+	if reason == "" {
+		return err
+	}
+	if len(reason) > maxReasonLen {
+		reason = strings.ToValidUTF8(reason[:maxReasonLen], "") + "..."
+	}
+	return fmt.Errorf("%w: %s", err, reason)
 }
