@@ -28,7 +28,14 @@ Releases before v0.2.0 have no `checksums.txt`. For those releases, download the
 
 After you apply the ConfigMap, restart the controller.
 
-Before you run an AnalysisRun, make sure that the controller log shows the handshake:
+At start, the controller downloads the binary and logs these lines:
+
+```
+Downloading plugin argoproj-labs/rollouts-plugin-metric-datadog from: https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases/download/v0.1.0/rollouts-plugin-metric-datadog-linux-amd64
+Download complete, it took 1.150479554s
+```
+
+The controller starts the plugin at the first AnalysisRun that uses it, not at controller start. After that run starts, make sure that the controller log shows the handshake:
 
 ```
 plugin: plugin started: path=/home/argo-rollouts/plugin-bin/argoproj-labs/rollouts-plugin-metric-datadog pid=15
