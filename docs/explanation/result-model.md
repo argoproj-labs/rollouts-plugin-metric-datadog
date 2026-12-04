@@ -30,7 +30,7 @@ If Datadog itself fails, the `onError` option can change the phase to `Inconclus
 
 Empty results follow the source type. A metrics query or SLO by-id call with no data returns `nil`. Argo Rollouts compiles each condition against the type of `result`. A plain comparison with `nil` therefore ends in an `Error` with the message `metric result is nil or empty`. To choose a value for no data, use the `default` function, for example `default(result, 1.0) >= 0.95`.
 
-Even when a monitor or SLO search matches nothing, it returns the real response, and the condition decides what an empty match means. For a monitor search with no groups, `counts.status` is an empty list. With the example conditions, neither condition is then true, so the measurement is `Inconclusive`.
+Even when a monitor or SLO search matches nothing, it returns the real response, and the condition decides what an empty match means. For a monitor search with no groups, the result has no `counts.status` field. For an SLO search with no matches, `result.slos` is an empty list. With the example conditions, the measurement is then `Successful`. To fail on an empty search, see the guard conditions in [Monitor source](../reference/configuration.md#monitor-source) and [SLO source](../reference/configuration.md#slo-source).
 
 ## One source per metric
 
