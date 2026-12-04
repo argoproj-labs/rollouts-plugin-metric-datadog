@@ -39,7 +39,7 @@ spec:
 
 Pain points:
 - You must URI-encode tags into the URL by hand.
-- The template passes credentials through `args` that reference a SecretKeyRef. The credentials appear in the AnalysisRun spec.
+- The template passes credentials through `args` that reference a SecretKeyRef. Argo Rollouts reads that Secret in the namespace of each AnalysisRun, so each Rollout namespace needs a copy.
 - Template functions compute the time window (`from`/`to`). This calculation is fragile.
 - There is no rate limiting or caching across concurrent rollout waves.
 
@@ -65,8 +65,9 @@ spec:
 ```
 
 What changed:
-- The template has no credential args. The plugin reads credentials automatically from the `datadog` Secret in the controller namespace (resolution step 3). The existing `datadog` Secret (`api-key` / `app-key` keys) drops in unchanged. You need no new Secret and no new `args`.
+- The template has no credential args. The plugin reads credentials automatically from the `datadog` Secret in the controller namespace (resolution step 3). The Secret keeps the same `api-key` and `app-key` keys. You need no new `args`.
 - The tags are structured. `tags` is a YAML list, and the plugin merges the tags into the query's `{...}` scope brace. You do not need URI encoding.
+- If you move values from the URL into `tags`, `query`, or template `args`, remove their URI encoding. The plugin sends the text as written. For example, `muted:false%20env:staging` reaches Datadog with a literal `%20`, and the measurement is `Error` with HTTP 400.
 - The plugin computes the time window in-process. It computes `[now-5m, now]` automatically from `metrics.interval` (default 5m). You do not need template arithmetic.
 - Rate limiting and caching are on by default across all concurrent measurements.
 - The `successCondition` stays the same. The scalar result shape is identical to what `jsonPath` extracts from the v1 API.
@@ -106,7 +107,11 @@ If a response has no `counts.status` field, the `result.counts.status != nil &&`
 
 ## Credential reuse
 
-The plugin's resolution step 3 reads a Secret with the literal name `datadog` from the controller namespace. It expects the `api-key` and `app-key` keys. This matches the standard Datadog Secret that the `web` provider previously referenced through `secretKeyRef`. You do not need to change the Secret. Remove the `args` block from the AnalysisTemplate. The plugin then resolves credentials automatically.
+The plugin's resolution step 3 reads a Secret with the literal name `datadog` from the controller namespace. It expects the `api-key` and `app-key` keys, the same keys that the `web` template reads through `secretKeyRef`.
+
+The `web` template reads its Secret in the namespace of each AnalysisRun, not in the controller namespace. If the controller namespace has no `datadog` Secret, create one there. If no template sets `secretRef.namespaced: true`, the plugin does not read the copies in the Rollout namespaces.
+
+Remove the `args` block from the AnalysisTemplate. The plugin then resolves credentials automatically.
 
 If your cluster uses a different Secret name, set `secretRef.name` explicitly:
 

@@ -20,7 +20,7 @@ provider:
 
 ## Let rollouts share results
 
-The plugin serves one result to all metrics that send the same query within 30 seconds. If two metrics have the same source block, `tags`, `site`, `address`, and Secret, they send the same query.
+The plugin serves one result to all metrics that send the same query within 30 seconds. If two metrics have the same source block, `tags`, `site`, and Secret, they send the same query.
 
 1. Keep `cache.enabled` at its default of `true`.
 2. For metrics that watch the same service, use the same `tags` list in each AnalysisTemplate.

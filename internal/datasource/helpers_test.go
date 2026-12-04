@@ -13,7 +13,7 @@ func runSource(t *testing.T, ts *httptest.Server, ds DataSource, cfg *config.Con
 	t.Helper()
 	creds := ddinternal.Credentials{APIKey: "AK", AppKey: "PK", Address: ts.URL}
 	// AllowInsecure is required because httptest.Server uses http:// (not https://).
-	client, err := ddinternal.NewClient(creds, ddinternal.ClientOptions{Address: ts.URL, AllowInsecure: true})
+	client, err := ddinternal.NewClient(creds, ddinternal.ClientOptions{AllowInsecure: true})
 	if err != nil {
 		return Result{}, err
 	}

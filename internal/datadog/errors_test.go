@@ -18,10 +18,10 @@ import (
 // callMonitor runs one real SDK call against addr and returns the classified error.
 func callMonitor(t *testing.T, addr string) error {
 	t.Helper()
-	creds := Credentials{APIKey: "AK", AppKey: "PK"}
+	creds := Credentials{APIKey: "AK", AppKey: "PK", Address: addr}
 	// A 1s timeout gives a 0.8s retry budget, shorter than the SDK's 2s first
 	// backoff, so 429/5xx return without waiting on retries.
-	client, err := NewClient(creds, ClientOptions{Address: addr, AllowInsecure: true, Timeout: time.Second})
+	client, err := NewClient(creds, ClientOptions{AllowInsecure: true, Timeout: time.Second})
 	require.NoError(t, err)
 	_, resp, err := datadogV1.NewMonitorsApi(client).GetMonitor(AuthContext(context.Background(), creds, ""), 1)
 	require.Error(t, err)
