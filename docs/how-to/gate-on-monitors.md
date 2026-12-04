@@ -34,15 +34,15 @@ Before you start, install the plugin. See [Install the plugin](install.md). This
     kubectl apply -n my-namespace -f datadog-monitors.yaml
     ```
 
-The plugin joins `tags` and `query` into one monitor search. The `muted:false` term leaves out muted monitors. If any monitor group in the result is in `Alert`, the measurement is `Failed`. If the search matches no monitor groups, `counts.status` is an empty list. Neither condition is then true, so the measurement is `Inconclusive`, and Argo Rollouts pauses the rollout.
+The plugin joins `tags` and `query` into one monitor search. The `muted:false` term leaves out muted monitors. If any monitor group in the result is in `Alert`, the measurement is `Failed`. If the search matches no monitor groups, the result has no `counts.status` field. The `successCondition` is then true, so the measurement is `Successful`.
 
-To let a search with no groups pass, use this `successCondition` instead:
+An empty search can mean that a tag has a typo. To fail an empty search, use this `failureCondition` instead:
 
 ```yaml
-successCondition: "result.counts.status == nil || none(result.counts.status, {.name == 'Alert' && .count > 0})"
+failureCondition: "result.metadata.total_count == 0 || (result.counts.status != nil && any(result.counts.status, {.name == 'Alert' && .count > 0}))"
 ```
 
-An empty search can also mean that the tags match nothing. Before you use this condition, make sure that `metadata.resolvedQuery` finds your monitors.
+`metadata.total_count` is the number of monitor groups that the search matched. Before you use this condition, make sure that every service that uses the template has monitors.
 
 ## Add the analysis to the Rollout
 
