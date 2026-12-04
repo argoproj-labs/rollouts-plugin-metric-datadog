@@ -90,7 +90,7 @@ func (g *RpcPlugin) Run(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metri
 	}
 
 	clientOpts := ddinternal.ClientOptions{
-		Site: cfg.Site, Address: cfg.Address, Timeout: cfg.Timeout(),
+		Site: cfg.Site, Timeout: cfg.Timeout(),
 		Transport: g.transport(),
 	}
 	if cfg.Retry != nil {
@@ -107,7 +107,7 @@ func (g *RpcPlugin) Run(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metri
 		return finish(metricutil.MarkMeasurementError(m, err))
 	}
 
-	key := ds.Key(cfg) + "|site=" + cfg.Site + "|addr=" + cfg.Address + "|cred=" + credKey(cfg, analysisRun.Namespace, g.controllerNamespace) + "|win=" + windowBucket(cfg, time.Now())
+	key := ds.Key(cfg) + "|site=" + cfg.Site + "|cred=" + credKey(cfg, analysisRun.Namespace, g.controllerNamespace) + "|win=" + windowBucket(cfg, time.Now())
 	fresh := cfg.Cache != nil && cfg.Cache.Enabled != nil && !*cfg.Cache.Enabled
 
 	var value interface{}

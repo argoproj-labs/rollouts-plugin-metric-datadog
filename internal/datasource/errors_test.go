@@ -31,9 +31,9 @@ func TestSources_MarkTransientErrors(t *testing.T) {
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(status)
 			}))
-			creds := ddinternal.Credentials{APIKey: "AK", AppKey: "PK"}
+			creds := ddinternal.Credentials{APIKey: "AK", AppKey: "PK", Address: ts.URL}
 			// 1s timeout keeps the SDK retry budget below its first 2s backoff.
-			client, err := ddinternal.NewClient(creds, ddinternal.ClientOptions{Address: ts.URL, AllowInsecure: true, Timeout: time.Second})
+			client, err := ddinternal.NewClient(creds, ddinternal.ClientOptions{AllowInsecure: true, Timeout: time.Second})
 			require.NoError(t, err)
 			ds, err := Select(cfg)
 			require.NoError(t, err)

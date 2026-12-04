@@ -10,7 +10,6 @@ provider:
     argoproj-labs/rollouts-plugin-metric-datadog:
       # --- Connection ---
       site: "datadoghq.com"          # Datadog site (see Site Values below). Default: datadoghq.com
-      address: ""                    # Full URL override (https://...). Wins over site when set.
       secretRef:
         name: "my-dd-secret"         # Name of the Kubernetes Secret containing api-key/app-key
         namespaced: false            # If true, read from the AnalysisRun's namespace instead of the controller's
@@ -61,6 +60,8 @@ The plugin resolves credentials in this order. The first match wins.
 
 All Secrets must have the `api-key` and `app-key` keys. An optional `address` key overrides the endpoint URL.
 
+If the Secret has an `address` key, that address overrides `site` in every template that uses the Secret. The plugin logs no warning. `DD_ADDRESS` works the same way.
+
 CAUTION: Treat "can author AnalysisTemplates in namespace N" as "can read all Secrets in N". The `secretRef.name` value is unrestricted, so with `namespaced: true` anyone who can author AnalysisTemplates or AnalysisRuns in a namespace can make the controller read any Secret there and send its `api-key` and `app-key` to Datadog. To limit this, restrict Secret names by naming convention, label selector, or an admission policy (for example OPA or Kyverno) that rejects unknown `secretRef.name` values. See [install.md](../how-to/install.md#rbac) for details.
 
 ## Site values
@@ -76,7 +77,7 @@ The `site` field controls the Datadog regional endpoint. These are the common va
 | `ap1.datadoghq.com` | AP1 |
 | `ddog-gov.com` | US1-FED |
 
-To route to a custom proxy or a local test server, use `address` instead of `site`.
+To route to a custom proxy or a local test server, set the `address` key of the Secret, or `DD_ADDRESS` on the controller. The template has no `address` field, so a template author cannot send the keys to another host. If a template sets `address`, the measurement is `Error`.
 
 ## Timeout and retry
 
@@ -150,6 +151,12 @@ failureCondition: "result.counts.status != nil && any(result.counts.status, {.na
 successCondition: "result.counts.status == nil || any(result.counts.status, {.name != 'Alert'})"
 ```
 
+If the search matches no monitor groups, the result has no `counts.status` field, and these conditions give `Successful`. A typo in a tag then passes. To fail on an empty search, check `metadata.total_count`, the number of matched groups:
+
+```yaml
+failureCondition: "result.metadata.total_count == 0 || (result.counts.status != nil && any(result.counts.status, {.name == 'Alert' && .count > 0}))"
+```
+
 ## SLO source
 
 ```yaml
@@ -168,6 +175,12 @@ Result shape in search mode:
 ```yaml
 failureCondition: "any(result.slos, {any(.overall_status, {.state == 'breached'})})"
 successCondition: "all(result.slos, {all(.overall_status, {.state != 'breached'})})"
+```
+
+If the search matches no SLO, `result.slos` is an empty list, and these conditions give `Successful`. To fail on an empty search, use this `failureCondition`:
+
+```yaml
+failureCondition: "len(result.slos) == 0 || any(result.slos, {any(.overall_status, {.state == 'breached'})})"
 ```
 
 In by-id mode, the result shape is a scalar `float64` SLI value.

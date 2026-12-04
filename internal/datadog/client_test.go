@@ -23,7 +23,7 @@ func TestNewClient_RoutesToTestServerWithAuthHeaders(t *testing.T) {
 
 	creds := Credentials{APIKey: "AK", AppKey: "PK", Address: ts.URL}
 	// httptest server uses http://, so AllowInsecure must be true
-	client, err := NewClient(creds, ClientOptions{Address: ts.URL, AllowInsecure: true})
+	client, err := NewClient(creds, ClientOptions{AllowInsecure: true})
 	require.NoError(t, err)
 
 	ctx := AuthContext(context.Background(), creds, "")
@@ -58,7 +58,7 @@ func TestHostScheme_AllowHTTPWhenAllowInsecure(t *testing.T) {
 }
 
 func TestNewClient_RejectsHTTPAddressWithoutAllowInsecure(t *testing.T) {
-	creds := Credentials{APIKey: "AK", AppKey: "PK"}
-	_, err := NewClient(creds, ClientOptions{Address: "http://api.datadoghq.com", AllowInsecure: false})
+	creds := Credentials{APIKey: "AK", AppKey: "PK", Address: "http://api.datadoghq.com"}
+	_, err := NewClient(creds, ClientOptions{AllowInsecure: false})
 	assert.Error(t, err)
 }

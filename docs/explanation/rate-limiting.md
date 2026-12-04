@@ -26,7 +26,7 @@ In Phase 1, these values are fixed in the code. The `rateLimit` fields in the co
 
 The cache does two jobs. First, if several measurements send the same query at the same time, the plugin makes one call. All of them get its result. Second, the plugin keeps each successful result for 30 seconds and serves it to later measurements that send the same query.
 
-If two measurements have the same source block, `tags`, `site`, `address`, and Secret, they send the same query. The cache key also includes a time bucket, so results roll forward as the query window moves. The cache stores only successful results. If the call fails, the measurement gets the error, and the plugin never serves an older value instead.
+If two measurements have the same source block, `tags`, `site`, and Secret, they send the same query. The cache key also includes a time bucket, so results roll forward as the query window moves. The cache stores only successful results. If the call fails, the measurement gets the error, and the plugin never serves an older value instead.
 
 If you set `cache.enabled: false` on a metric, the plugin skips the 30-second stored result and always calls Datadog. Concurrent identical queries still share one call, because that sharing costs no freshness.
 

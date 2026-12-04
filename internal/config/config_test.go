@@ -68,6 +68,11 @@ func TestValidate_NamespacedSecretRequiresName(t *testing.T) {
 	assert.ErrorContains(t, err, "name")
 }
 
+func TestValidate_AddressRejected(t *testing.T) {
+	_, err := ParseConfig(metricWith(t, `{"address":"https://attacker.example","monitor":{"query":"muted:false"}}`))
+	assert.ErrorContains(t, err, "address is not supported in the template")
+}
+
 func TestSourceAndTimeoutDefaults(t *testing.T) {
 	c, err := ParseConfig(metricWith(t, `{"monitor":{}}`))
 	require.NoError(t, err)

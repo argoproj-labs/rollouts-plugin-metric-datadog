@@ -136,7 +136,6 @@ provider:
     argoproj-labs/rollouts-plugin-metric-datadog:
       # --- shared connection (all optional; resolved via the credential chain) ---
       site: "datadoghq.com"          # or datadoghq.eu / us3.datadoghq.com / us5.datadoghq.com / ap1.datadoghq.com / gov
-      address: "https://api.datadoghq.com"   # optional full-URL override (built-in compat)
       secretRef:
         name: my-datadog-secret
         namespaced: false
@@ -162,7 +161,7 @@ The plugin applies these validation rules:
 - For `metrics`, exactly one of `query`/`queries` must be present. `formula` requires `queries`. `>1` query requires `formula`. `aggregator` is valid only for v2. `apiVersion` ∈ {v1, v2} (default v2).
 - If `tags` are combined with a by-id mode (`monitor.id`/`slo.id`), validation rejects them (§7.4).
 - `secretRef.namespaced: true` requires a non-empty `name`. If the name is empty, validation rejects the configuration, because there is no fallback.
-- `site` and `address` are mutually exclusive ways to target a region. If both are set, `address` wins.
+- If a template sets `address`, validation rejects it. Only the Secret `address` key or `DD_ADDRESS` can override `site`, so a template author cannot send the keys to another host.
 
 ### 5.2 Per-source blocks
 
@@ -284,7 +283,7 @@ Secret keys: `api-key`, `app-key`, optional `address`. An existing `datadog` sec
 The plugin runs as a child process of the controller and inherits its ServiceAccount. It uses in-cluster configuration to read secrets. The default argo-rollouts install grants the controller SA a cluster-scoped `secrets` get/list/watch ClusterRole. That ClusterRole already covers the cross-namespace case for `namespaced: true`, so a default install requires no new RBAC. If an install narrowed the SA to namespace-scoped secret access, it must add a grant for any namespace that a `namespaced: true` secretRef targets.
 
 ### 8.3 Region / site
-Prefer `site`, mapped to the SDK `datadog.ContextServerVariables{"site": …}`. The plugin accepts `address` (full URL) for built-in compatibility, and `address` overrides the derived server. The plugin sets auth through `datadog.ContextAPIKeys` with `apiKeyAuth` and `appKeyAuth`.
+Prefer `site`, mapped to the SDK `datadog.ContextServerVariables{"site": …}`. Like the built-in provider, the plugin reads `address` (full URL) only from the Secret or `DD_ADDRESS`, and that address overrides the derived server. The plugin sets auth through `datadog.ContextAPIKeys` with `apiKeyAuth` and `appKeyAuth`.
 
 ## 9. Error handling and empty results
 
