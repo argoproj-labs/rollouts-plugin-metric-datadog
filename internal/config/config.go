@@ -15,7 +15,7 @@ const ConfigKey = "argoproj-labs/rollouts-plugin-metric-datadog"
 
 type Config struct {
 	Site           string       `json:"site,omitempty"`
-	Address        string       `json:"address,omitempty"`
+	Address        string       `json:"address,omitempty"` // rejected by Validate; see there
 	SecretRef      *SecretRef   `json:"secretRef,omitempty"`
 	TimeoutSeconds int          `json:"timeoutSeconds,omitempty"`
 	Tags           []string     `json:"tags,omitempty"`
@@ -115,6 +115,12 @@ func (c *Config) Validate() error {
 	}
 	if n != 1 {
 		return fmt.Errorf("exactly one of metrics/monitor/slo must be set (found %d)", n)
+	}
+
+	// A template must not choose the host that receives the keys, or any
+	// template author could send the shared keys to their own server.
+	if c.Address != "" {
+		return fmt.Errorf("address is not supported in the template: set the address key of the Secret, or DD_ADDRESS on the controller")
 	}
 
 	if c.SecretRef != nil && c.SecretRef.Namespaced && c.SecretRef.Name == "" {

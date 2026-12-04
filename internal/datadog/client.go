@@ -13,7 +13,6 @@ import (
 // ClientOptions configures how NewClient builds the Datadog API client.
 type ClientOptions struct {
 	Site          string
-	Address       string // full URL override; wins over Site when set
 	Timeout       time.Duration
 	MaxRetries    int
 	Transport     http.RoundTripper // optional; Task 10 injects the rate limiter
@@ -40,12 +39,8 @@ func NewClient(creds Credentials, opts ClientOptions) (*datadog.APIClient, error
 	cfg.RetryConfiguration.HTTPRetryTimeout = timeout - timeout/5
 	cfg.HTTPClient = &http.Client{Timeout: timeout, Transport: opts.Transport}
 
-	// Address override: opts.Address wins, then creds.Address, then site default.
-	addr := opts.Address
-	if addr == "" {
-		addr = creds.Address
-	}
-	if addr != "" {
+	// Address override: creds.Address wins over the site default.
+	if addr := creds.Address; addr != "" {
 		host, scheme, err := hostScheme(addr, opts.AllowInsecure)
 		if err != nil {
 			return nil, err

@@ -10,7 +10,6 @@ provider:
     argoproj-labs/rollouts-plugin-metric-datadog:
       # --- Connection ---
       site: "datadoghq.com"          # Datadog site (see Site Values below). Default: datadoghq.com
-      address: ""                    # Full URL override (https://...). Wins over site when set.
       secretRef:
         name: "my-dd-secret"         # Name of the Kubernetes Secret containing api-key/app-key
         namespaced: false            # If true, read from the AnalysisRun's namespace instead of the controller's
@@ -78,7 +77,7 @@ The `site` field controls the Datadog regional endpoint. These are the common va
 | `ap1.datadoghq.com` | AP1 |
 | `ddog-gov.com` | US1-FED |
 
-To route to a custom proxy or a local test server, use `address` instead of `site`.
+To route to a custom proxy or a local test server, set the `address` key of the Secret, or `DD_ADDRESS` on the controller. The template has no `address` field, so a template author cannot send the keys to another host. If a template sets `address`, the measurement is `Error`.
 
 ## Timeout and retry
 
