@@ -42,7 +42,7 @@ body:
     id: site
     attributes:
       label: Datadog site
-      description: The `site` or `address` value. Leave it empty if you use the default.
+      description: The `site` value, or the Secret `address` key or `DD_ADDRESS` if you set one. Leave it empty if you use the default.
       placeholder: datadoghq.com
 
   - type: textarea

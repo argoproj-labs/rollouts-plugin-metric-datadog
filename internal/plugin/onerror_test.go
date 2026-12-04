@@ -73,7 +73,7 @@ func TestRun_OnErrorAgainstRealServer(t *testing.T) {
 			resolver:     &ddinternal.Resolver{Secrets: stubSecrets{}, ControllerNamespace: "argo-rollouts"},
 			selectSource: datasource.Select,
 			newClient: func(creds ddinternal.Credentials, opts ddinternal.ClientOptions) (*datadog.APIClient, error) {
-				opts.Address = ts.URL
+				creds.Address = ts.URL
 				opts.AllowInsecure = true
 				return ddinternal.NewClient(creds, opts)
 			},
