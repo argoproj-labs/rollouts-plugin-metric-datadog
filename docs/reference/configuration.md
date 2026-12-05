@@ -1,6 +1,6 @@
 # Configuration reference
 
-You configure every metric in an AnalysisTemplate that uses this plugin under the plugin key `argoproj-labs/rollouts-plugin-metric-datadog`. Each metric entry must have exactly one of the three source blocks (`metrics`, `monitor`, `slo`).
+You configure every metric in an AnalysisTemplate that uses this plugin under the plugin key `argoproj-labs/rollouts-plugin-metric-datadog`. Each metric entry must have exactly one of the four source blocks (`metrics`, `monitor`, `slo`, `gate`).
 
 ## Full schema
 
@@ -48,6 +48,7 @@ provider:
       metrics: ...                   # See Metrics Source below
       monitor: ...                   # See Monitor Source below
       slo: ...                       # See SLO Source below
+      gate: ...                      # See Gate Source below
 ```
 
 ## Credential resolution order
@@ -189,6 +190,52 @@ In by-id mode, the result shape is a scalar `float64` SLI value.
 successCondition: "result >= 99.9"
 ```
 
+## Gate source
+
+!!! note "Preview"
+    The Datadog API marks the Deployment Gates evaluation endpoints as preview.
+
+```yaml
+gate:
+  service: checkout                 # Required.
+  env: production                   # Required.
+  identifier: default               # Optional. Datadog's default is "default".
+  version: "{{args.version}}"       # Required by FDD rules.
+  primaryTag: "region:us-east-1"    # Optional.
+  maxWait: 3h                       # Optional. Default 3h. Go duration or "Nd".
+  configuration:                    # Optional. Sent to Datadog unchanged.
+    dry_run: false
+    rules:
+      - type: monitor
+        name: checkout-monitors
+        options:
+          query: "service:checkout env:production"
+          duration: 300
+          fail_on_no_groups_found: true
+```
+
+The plugin's own fields are camelCase. The fields inside `configuration` use Datadog's snake_case, because the plugin passes them through without reading them, so a rule option that Datadog adds later works without a plugin change. Datadog validates the rules and returns a `400` with its message for an invalid one. Without `configuration`, Datadog evaluates the gate preconfigured for `service`, `env` and `identifier`. `tags` cannot be combined with `gate`.
+
+The measurement is asynchronous:
+
+1. `Run` starts the evaluation (`POST /api/v2/deployments/gates/evaluation`) and returns `Running` with `evaluation_id` in its metadata. The call is never served from the shared cache: each measurement gets its own evaluation.
+2. Every 15 seconds, `Resume` reads the result (`GET /api/v2/deployments/gates/evaluation/{id}`). While `gate_status` is `in_progress`, or the result is not there yet (`404`), the measurement stays `Running`, and each rule's status and reason are copied into the metadata.
+3. When `gate_status` is `pass` or `fail`, the plugin evaluates the conditions against the result.
+
+A gate metric needs a `successCondition` or a `failureCondition`; without one, the measurement is `Error`.
+
+Errors fail closed; no Datadog problem passes or fails a rollout. The [`onError`](#datadog-errors-onerror) option does not apply to a gate, so a Datadog failure never turns a gate measurement `Inconclusive` or `Successful`:
+
+- A `400`, `401`, `403` or `404` when the plugin starts the evaluation is an `Error` at once, and so is any other error at that point.
+- While the plugin waits, a transient error (network, timeout, `5xx`, or `429` after SDK retries) keeps the measurement `Running`, and the plugin tries again 15 seconds later. A `400`, `401` or `403` ends it as `Error`.
+- If no result arrives within `maxWait` of the measurement's start, the measurement is `Error`, with the evaluation URL in its message.
+
+Terminating the analysis ends a running gate measurement `Successful`, as for the `job` provider. Datadog has no API to cancel an evaluation, so it continues there and nothing acts on its result.
+
+The application key needs the `deployment_gates_evaluate` permission.
+
+For a walkthrough, see [Gate a rollout on a Deployment Gate](../how-to/gate-on-deployment-gates.md).
+
 ## Result shapes
 
 For the `result` type of each source and the metadata keys of each measurement, see [Result shapes and measurement metadata](results.md).
@@ -196,6 +243,8 @@ For the `result` type of each source and the metadata keys of each measurement, 
 ## Search warnings
 
 If a monitor or SLO source is in search mode and has neither a `service:` tag nor a `query`, the plugin logs a warning. For the reason, see [About rate limiting and caching](../explanation/rate-limiting.md#why-search-metrics-need-a-service-tag).
+
+For a gate, the plugin logs a warning for each inline `monitor` rule that does not set `options.fail_on_no_groups_found: true`, because Datadog passes such a rule when its query matches no monitors.
 
 ## Rate limit and cache defaults
 

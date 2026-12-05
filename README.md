@@ -9,6 +9,7 @@ This is an [Argo Rollouts](https://argoproj.github.io/argo-rollouts/) metric plu
 | `metrics` | v1 query, v2 scalar formula | scalar `float64` |
 | `monitor` | search, by-id | map (search) or map (by-id) |
 | `slo` | search, by-id history | map (search) or scalar `float64` (by-id) |
+| `gate` (preview) | Datadog Deployment Gate, inline rules or preconfigured gate | map (evaluation result) |
 
 ## Documentation
 
@@ -21,6 +22,7 @@ This is an [Argo Rollouts](https://argoproj.github.io/argo-rollouts/) metric plu
 - [examples/metrics-analysistemplate.yaml](examples/metrics-analysistemplate.yaml): error-rate gate using v2 multi-query formula
 - [examples/monitor-analysistemplate.yaml](examples/monitor-analysistemplate.yaml): monitor group search gate
 - [examples/slo-analysistemplate.yaml](examples/slo-analysistemplate.yaml): SLO search gate
+- [examples/gate-analysistemplate.yaml](examples/gate-analysistemplate.yaml): Datadog Deployment Gate with inline monitor and FDD rules
 - [examples/multi-source-analysistemplate.yaml](examples/multi-source-analysistemplate.yaml): monitors + SLOs combined (OR-of-failures)
 
 ## Quick start

@@ -34,6 +34,8 @@ func Select(cfg *config.Config) (DataSource, error) {
 		return monitorSource{}, nil
 	case "slo":
 		return sloSource{}, nil
+	case "gate":
+		return gateSource{}, nil
 	default:
 		return nil, fmt.Errorf("no data source for %q", cfg.Source())
 	}
@@ -92,13 +94,5 @@ func structToMap(v interface{}) (map[string]interface{}, error) {
 
 // parseDuration extends time.ParseDuration with day support (e.g. "7d").
 func parseDuration(s string) (time.Duration, error) {
-	if len(s) > 1 && s[len(s)-1] == 'd' {
-		// Convert "Nd" → parse "Nh" → multiply by 24 to get N days.
-		hours, err := time.ParseDuration(s[:len(s)-1] + "h")
-		if err != nil {
-			return 0, err
-		}
-		return hours * 24, nil
-	}
-	return time.ParseDuration(s)
+	return config.ParseDuration(s)
 }
