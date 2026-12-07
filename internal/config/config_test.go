@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/argoproj/argo-rollouts/pkg/apis/rollouts/v1alpha1"
 	"github.com/stretchr/testify/assert"
@@ -142,4 +143,89 @@ func TestParseConfig_OnError(t *testing.T) {
 		require.NoError(t, err, tc.raw)
 		assert.Equal(t, tc.want, c.OnError, tc.raw)
 	}
+}
+
+func TestParseConfig_Gate(t *testing.T) {
+	c, err := ParseConfig(metricWith(t, `{"gate":{"service":"checkout","env":"prod","maxWait":"2h",
+		"configuration":{"rules":[{"type":"monitor","name":"m","options":{"query":"service:checkout","fail_on_no_groups_found":true}}]}}}`))
+	require.NoError(t, err)
+	assert.Equal(t, "gate", c.Source())
+	assert.True(t, c.Gate.HasConfiguration())
+	d, err := c.Gate.MaxWaitDuration()
+	require.NoError(t, err)
+	assert.Equal(t, 2*time.Hour, d)
+	assert.Empty(t, c.Warnings())
+}
+
+func TestParseConfig_GateDefaults(t *testing.T) {
+	c, err := ParseConfig(metricWith(t, `{"gate":{"service":"checkout","env":"prod","configuration":null}}`))
+	require.NoError(t, err)
+	assert.False(t, c.Gate.HasConfiguration())
+	d, err := c.Gate.MaxWaitDuration()
+	require.NoError(t, err)
+	assert.Equal(t, 3*time.Hour, d)
+}
+
+func TestValidate_GateRules(t *testing.T) {
+	cases := []struct {
+		name, raw, want string
+	}{
+		{"service required", `{"gate":{"env":"prod"}}`, "gate.service is required"},
+		{"env required", `{"gate":{"service":"s"}}`, "gate.env is required"},
+		{"tags rejected", `{"tags":["service:s"],"gate":{"service":"s","env":"e"}}`, "tags cannot be combined with gate"},
+		{"maxWait syntax", `{"gate":{"service":"s","env":"e","maxWait":"soon"}}`, "invalid gate.maxWait"},
+		{"maxWait positive", `{"gate":{"service":"s","env":"e","maxWait":"0s"}}`, "must be positive"},
+		{"configuration object", `{"gate":{"service":"s","env":"e","configuration":["x"]}}`, "must be a JSON object"},
+		{"one source", `{"gate":{"service":"s","env":"e"},"monitor":{}}`, "exactly one"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseConfig(metricWith(t, tc.raw))
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestValidate_GateMaxWaitDays(t *testing.T) {
+	c, err := ParseConfig(metricWith(t, `{"gate":{"service":"s","env":"e","maxWait":"1d"}}`))
+	require.NoError(t, err)
+	d, err := c.Gate.MaxWaitDuration()
+	require.NoError(t, err)
+	assert.Equal(t, 24*time.Hour, d)
+}
+
+func TestWarnings_GateMonitorRuleWithoutFailOnNoGroups(t *testing.T) {
+	c, err := ParseConfig(metricWith(t, `{"gate":{"service":"s","env":"e","configuration":{"rules":[
+		{"type":"monitor","name":"unset","options":{"query":"service:s"}},
+		{"type":"monitor","name":"false","options":{"query":"service:s","fail_on_no_groups_found":false}},
+		{"type":"monitor","name":"true","options":{"query":"service:s","fail_on_no_groups_found":true}},
+		{"type":"faulty_deployment_detection","name":"fdd","options":{"duration":600}}
+	]}}}`))
+	require.NoError(t, err)
+	warns := c.Warnings()
+	require.Len(t, warns, 2)
+	assert.Contains(t, warns[0], `"unset"`)
+	assert.Contains(t, warns[1], `"false"`)
+	assert.Contains(t, warns[0], "fail_on_no_groups_found")
+}
+
+// A rule that runs longer than maxWait never finishes in time, so with onError
+// pass the gate passes every rollout without checking anything.
+func TestWarnings_GateRuleLongerThanMaxWait(t *testing.T) {
+	c, err := ParseConfig(metricWith(t, `{"gate":{"service":"s","env":"e","maxWait":"10m","configuration":{"rules":[
+		{"type":"monitor","name":"short","options":{"query":"service:s","duration":300,"fail_on_no_groups_found":true}},
+		{"type":"faulty_deployment_detection","name":"fdd","options":{"duration":900}}
+	]}}}`))
+	require.NoError(t, err)
+	warns := c.Warnings()
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], `"fdd"`)
+	assert.Contains(t, warns[0], "maxWait")
+
+	// The default maxWait (3h) is longer than the longest rule duration (2h).
+	c, err = ParseConfig(metricWith(t, `{"gate":{"service":"s","env":"e","configuration":{"rules":[
+		{"type":"faulty_deployment_detection","name":"fdd","options":{"duration":7200}}
+	]}}}`))
+	require.NoError(t, err)
+	assert.Empty(t, c.Warnings())
 }

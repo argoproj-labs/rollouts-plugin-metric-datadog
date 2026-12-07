@@ -212,6 +212,19 @@ slo:
   ```
 - By-ID mode. `GetSLOHistory` over `interval`. `result` = SLI attainment % float, for example `successCondition: "result >= 99.9"`. `GetSLOHistory` does not return error-budget-remaining. Use search mode, which carries `error_budget_remaining` inline for each SLO through `overall_status`.
 
+#### gate
+```yaml
+gate:
+  service: checkout              # required
+  env: production                # required
+  identifier: default            # optional
+  version: "{{args.version}}"    # required by FDD rules
+  primaryTag: "region:us-east-1" # optional
+  maxWait: 3h                    # optional, default 3h
+  configuration: {...}           # optional; Datadog's inline rules, sent unchanged
+```
+A Datadog Deployment Gate evaluation, the one asynchronous source (issue #24). `gateSource` implements `AsyncSource` (`Start`, `Poll`) as well as `DataSource`, and the plugin detects it on what `Select` returns. `Run` starts the evaluation with `POST /api/v2/deployments/gates/evaluation`, outside the cache, and returns `Running` with `ResumeAt = now + 15s` and `evaluation_id` in the metadata. `Resume` reads `GET /api/v2/deployments/gates/evaluation/{id}`: `404` (for up to 2 minutes) or `in_progress` keeps `Running`, with each rule's status and reason in the metadata; `pass` or `fail` evaluates the conditions against `data.attributes`. Both calls go through the SDK's low-level client with raw JSON (`PrepareRequest`, `CallAPI`), because the typed inline rule model drops options such as `monitor_ids` and `fail_on_no_groups_found` and the typed calls need the unstable-operation flag. Errors follow §9: a transient error starting the evaluation follows `onError`, and any other error is `Error`. While waiting, an error that `MarkTransient` marks (network, timeout, `5xx`, `429`) is retried at the next `ResumeAt` until `maxWait`, and any other error is `Error`. When `maxWait` ends, the phase follows `onError`, and the metadata keeps `evaluation_id` and `evaluation_url`. A gate metric without conditions is `Error`. `Terminate` ends a running measurement `Successful`, as Datadog cannot cancel an evaluation.
+
 #### apm
 ```yaml
 apm:

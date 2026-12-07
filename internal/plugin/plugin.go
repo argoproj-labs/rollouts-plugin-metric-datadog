@@ -18,6 +18,7 @@ import (
 	"github.com/argoproj/argo-rollouts/utils/plugin/types"
 	timeutil "github.com/argoproj/argo-rollouts/utils/time"
 	log "github.com/sirupsen/logrus"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/argoproj-labs/rollouts-plugin-metric-datadog/internal/config"
 	ddinternal "github.com/argoproj-labs/rollouts-plugin-metric-datadog/internal/datadog"
@@ -35,7 +36,16 @@ type RpcPlugin struct {
 	// indirections (overridable in tests)
 	selectSource func(*config.Config) (datasource.DataSource, error)
 	newClient    func(ddinternal.Credentials, ddinternal.ClientOptions) (*datadog.APIClient, error)
+	now          func() time.Time // nil means time.Now
 }
+
+// gatePollInterval is how long the controller waits between two reads of a
+// gate evaluation result. Datadog recommends polling every 10 to 20 seconds.
+const gatePollInterval = 15 * time.Second
+
+// gateNotFoundLimit is how long Resume accepts a 404 for the evaluation result.
+// Datadog documents the 404 as lasting a few seconds after the trigger.
+const gateNotFoundLimit = 2 * time.Minute
 
 // InitPlugin is called once per plugin process. It wires the Kubernetes secret
 // getter, credential resolver, and source dispatcher.
@@ -80,31 +90,21 @@ func (g *RpcPlugin) Run(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metri
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout())
 	defer cancel()
 
-	var ref *ddinternal.SecretRefInput
-	if cfg.SecretRef != nil {
-		ref = &ddinternal.SecretRefInput{Name: cfg.SecretRef.Name, Namespaced: cfg.SecretRef.Namespaced}
-	}
-	creds, err := g.resolver.Resolve(ctx, analysisRun.Namespace, ref)
+	client, ctx, err := g.connect(ctx, analysisRun, cfg)
 	if err != nil {
 		return finish(metricutil.MarkMeasurementError(m, err))
 	}
-
-	clientOpts := ddinternal.ClientOptions{
-		Site: cfg.Site, Timeout: cfg.Timeout(),
-		Transport: g.transport(),
-	}
-	if cfg.Retry != nil {
-		clientOpts.MaxRetries = cfg.Retry.MaxRetries
-	}
-	client, err := g.newClient(creds, clientOpts)
-	if err != nil {
-		return finish(metricutil.MarkMeasurementError(m, err))
-	}
-	ctx = ddinternal.AuthContext(ctx, creds, cfg.Site)
 
 	ds, err := g.selectSource(cfg)
 	if err != nil {
 		return finish(metricutil.MarkMeasurementError(m, err))
+	}
+
+	// An asynchronous source (gate) starts its measurement here and finishes it
+	// in Resume. It is never served from the cache: each AnalysisRun needs its
+	// own evaluation.
+	if async, ok := ds.(datasource.AsyncSource); ok {
+		return g.startAsync(ctx, client, cfg, metric, async, m)
 	}
 
 	key := ds.Key(cfg) + "|site=" + cfg.Site + "|cred=" + credKey(cfg, analysisRun.Namespace, g.controllerNamespace) + "|win=" + windowBucket(cfg, time.Now())
@@ -142,6 +142,165 @@ func (g *RpcPlugin) Run(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metri
 	return finish(m)
 }
 
+// connect resolves the credentials and builds the Datadog client, and returns
+// the context carrying the authentication.
+func (g *RpcPlugin) connect(ctx context.Context, analysisRun *v1alpha1.AnalysisRun, cfg *config.Config) (*datadog.APIClient, context.Context, error) {
+	var ref *ddinternal.SecretRefInput
+	if cfg.SecretRef != nil {
+		ref = &ddinternal.SecretRefInput{Name: cfg.SecretRef.Name, Namespaced: cfg.SecretRef.Namespaced}
+	}
+	namespace := ""
+	if analysisRun != nil {
+		namespace = analysisRun.Namespace
+	}
+	creds, err := g.resolver.Resolve(ctx, namespace, ref)
+	if err != nil {
+		return nil, ctx, err
+	}
+
+	clientOpts := ddinternal.ClientOptions{
+		Site: cfg.Site, Timeout: cfg.Timeout(),
+		Transport: g.transport(),
+	}
+	if cfg.Retry != nil {
+		clientOpts.MaxRetries = cfg.Retry.MaxRetries
+	}
+	client, err := g.newClient(creds, clientOpts)
+	if err != nil {
+		return nil, ctx, err
+	}
+	return client, ddinternal.AuthContext(ctx, creds, cfg.Site), nil
+}
+
+// startAsync starts an asynchronous measurement and returns it Running, to be
+// read again by Resume after gatePollInterval.
+func (g *RpcPlugin) startAsync(ctx context.Context, client *datadog.APIClient, cfg *config.Config, metric v1alpha1.Metric, async datasource.AsyncSource, m v1alpha1.Measurement) v1alpha1.Measurement {
+	// Without conditions, EvaluateResult marks every result Successful, so a
+	// gate that returns fail would pass the rollout.
+	if metric.SuccessCondition == "" && metric.FailureCondition == "" {
+		return finish(metricutil.MarkMeasurementError(m, fmt.Errorf("the gate source needs a successCondition or failureCondition, for example result.gate_status == \"pass\"")))
+	}
+	meta, err := async.Start(ctx, client, cfg)
+	var te *ddinternal.TransientError
+	if errors.As(err, &te) {
+		return finish(onDatadogError(cfg.OnError, m, err))
+	}
+	if err != nil {
+		return finish(metricutil.MarkMeasurementError(m, err))
+	}
+	m.Phase = v1alpha1.AnalysisPhaseRunning
+	m.Metadata = meta
+	m.ResumeAt = g.resumeAt()
+	return m
+}
+
+// Resume reads the progress of an asynchronous (gate) measurement. For the
+// other sources, which finish in Run, it returns the measurement unchanged.
+//
+// Errors fail closed: a result that cannot be read never passes or fails the
+// rollout. Errors that show Datadog is unavailable (ddinternal.TransientError:
+// network, timeouts, 5xx, 429 after SDK retries) keep the measurement Running
+// until maxWait; any other error ends it as Error.
+func (g *RpcPlugin) Resume(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metric, measurement v1alpha1.Measurement) v1alpha1.Measurement {
+	cfg, err := config.ParseConfig(metric)
+	if err != nil || cfg.Source() != "gate" {
+		return measurement
+	}
+	m := measurement
+	m.Metadata = mergeMeta(measurement.Metadata, nil)
+
+	ds, err := g.selectSource(cfg)
+	if err != nil {
+		return finish(metricutil.MarkMeasurementError(m, err))
+	}
+	async, ok := ds.(datasource.AsyncSource)
+	if !ok {
+		return measurement
+	}
+	maxWait, err := cfg.Gate.MaxWaitDuration()
+	if err != nil {
+		return finish(metricutil.MarkMeasurementError(m, err))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout())
+	defer cancel()
+
+	var progress datasource.Progress
+	client, ctx, err := g.connect(ctx, analysisRun, cfg)
+	if err == nil {
+		progress, err = async.Poll(ctx, client, cfg, m.Metadata)
+	}
+	var te *ddinternal.TransientError
+	switch {
+	case err != nil && !errors.As(err, &te):
+		return finish(metricutil.MarkMeasurementError(m, err))
+	case err != nil:
+		g.LogCtx.Warnf("gate evaluation %s: %v; trying again", m.Metadata[datasource.MetaEvaluationID], err)
+		m.Message = err.Error()
+	case progress.Done:
+		m.Message = ""
+		m.Metadata = mergeMeta(m.Metadata, progress.Result.Metadata)
+		phase, err := evaluate.EvaluateResult(progress.Result.Value, metric, g.LogCtx)
+		if err != nil {
+			return finish(metricutil.MarkMeasurementError(m, err))
+		}
+		m.Phase = phase
+		m.Value = stringify(progress.Result.Value)
+		m.ResumeAt = nil
+		return finish(m)
+	default:
+		m.Message = ""
+		m.Metadata = mergeMeta(m.Metadata, progress.Result.Metadata)
+	}
+
+	if progress.Result.Metadata[datasource.MetaGateStatus] == "pending" && m.StartedAt != nil && g.timeNow().Sub(m.StartedAt.Time) > gateNotFoundLimit {
+		m.ResumeAt = nil
+		return finish(metricutil.MarkMeasurementError(m, fmt.Errorf("gate evaluation %s was not found in Datadog %s after it started", m.Metadata[datasource.MetaEvaluationID], gateNotFoundLimit)))
+	}
+	if m.StartedAt != nil && g.timeNow().Sub(m.StartedAt.Time) > maxWait {
+		msg := fmt.Sprintf("gate evaluation %s gave no result within maxWait %s", m.Metadata[datasource.MetaEvaluationID], maxWait)
+		if u := m.Metadata[datasource.MetaEvaluationURL]; u != "" {
+			msg += "; see " + u
+		}
+		m.ResumeAt = nil
+		// Datadog gave no answer in time, so the phase follows onError. Keep the
+		// evaluation metadata so the AnalysisRun still links to it.
+		out := onDatadogError(cfg.OnError, m, errors.New(msg))
+		out.Metadata = mergeMeta(m.Metadata, out.Metadata)
+		return finish(out)
+	}
+	m.Phase = v1alpha1.AnalysisPhaseRunning
+	m.ResumeAt = g.resumeAt()
+	return m
+}
+
+// Terminate stops waiting for an asynchronous (gate) measurement. Datadog has
+// no API to cancel an evaluation, so it continues there and nothing acts on its
+// result. Like the job provider, the measurement ends Successful, and the
+// controller adds the "Metric Terminated" message. Measurements of the other
+// sources are returned unchanged.
+func (g *RpcPlugin) Terminate(_ *v1alpha1.AnalysisRun, metric v1alpha1.Metric, measurement v1alpha1.Measurement) v1alpha1.Measurement {
+	cfg, err := config.ParseConfig(metric)
+	if err != nil || cfg.Source() != "gate" {
+		return measurement
+	}
+	measurement.Phase = v1alpha1.AnalysisPhaseSuccessful
+	measurement.ResumeAt = nil
+	return finish(measurement)
+}
+
+func (g *RpcPlugin) timeNow() time.Time {
+	if g.now != nil {
+		return g.now()
+	}
+	return time.Now()
+}
+
+func (g *RpcPlugin) resumeAt() *metav1.Time {
+	t := metav1.NewTime(g.timeNow().Add(gatePollInterval))
+	return &t
+}
+
 // GetMetadata returns the resolved source name and any configured tags.
 func (g *RpcPlugin) GetMetadata(metric v1alpha1.Metric) map[string]string {
 	md := map[string]string{}
@@ -154,14 +313,6 @@ func (g *RpcPlugin) GetMetadata(metric v1alpha1.Metric) map[string]string {
 		md["tags"] = fmt.Sprintf("%v", cfg.Tags)
 	}
 	return md
-}
-
-func (g *RpcPlugin) Resume(_ *v1alpha1.AnalysisRun, _ v1alpha1.Metric, measurement v1alpha1.Measurement) v1alpha1.Measurement {
-	return measurement
-}
-
-func (g *RpcPlugin) Terminate(_ *v1alpha1.AnalysisRun, _ v1alpha1.Metric, measurement v1alpha1.Measurement) v1alpha1.Measurement {
-	return measurement
 }
 
 func (g *RpcPlugin) GarbageCollect(_ *v1alpha1.AnalysisRun, _ v1alpha1.Metric, _ int) types.RpcError {
