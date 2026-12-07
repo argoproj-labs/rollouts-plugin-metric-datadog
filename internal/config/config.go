@@ -276,8 +276,10 @@ func (c *Config) Warnings() []string {
 
 // gateRuleWarnings warns about each inline monitor rule that does not set
 // options.fail_on_no_groups_found to true: Datadog then passes the rule when
-// its query matches no monitors. The plugin keeps Datadog's default and does
-// not otherwise read the rules; Datadog validates them.
+// its query matches no monitors. It also warns about each rule whose duration
+// is longer than maxWait: the gate then never finishes in time, and its result
+// follows onError. The plugin keeps Datadog's defaults and does not otherwise
+// read the rules; Datadog validates them.
 func gateRuleWarnings(g *GateConfig) []string {
 	if !g.HasConfiguration() {
 		return nil
@@ -287,15 +289,20 @@ func gateRuleWarnings(g *GateConfig) []string {
 			Type    string `json:"type"`
 			Name    string `json:"name"`
 			Options struct {
-				FailOnNoGroupsFound *bool `json:"fail_on_no_groups_found"`
+				FailOnNoGroupsFound *bool    `json:"fail_on_no_groups_found"`
+				Duration            *float64 `json:"duration"` // seconds
 			} `json:"options"`
 		} `json:"rules"`
 	}
 	if err := json.Unmarshal(g.Configuration, &parsed); err != nil {
 		return nil // Datadog reports a malformed configuration
 	}
+	maxWait, _ := g.MaxWaitDuration() // Validate rejects a bad maxWait
 	var warns []string
 	for _, r := range parsed.Rules {
+		if d := r.Options.Duration; d != nil && maxWait > 0 && time.Duration(*d*float64(time.Second)) > maxWait {
+			warns = append(warns, fmt.Sprintf("gate rule %q has a duration of %gs, longer than maxWait %s; the gate never finishes in time, so its result follows onError", r.Name, *d, maxWait))
+		}
 		if r.Type != "monitor" {
 			continue
 		}

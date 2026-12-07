@@ -156,6 +156,68 @@ func TestGateRun_NoPreconfiguredGateIsAnError(t *testing.T) {
 	assert.NotNil(t, out.FinishedAt)
 }
 
+func gateMetricOnError(t *testing.T, onError string) v1alpha1.Metric {
+	m := metricWith(t, `{"onError":"`+onError+`",`+strings.TrimPrefix(gateMetricJSON, "{"))
+	m.SuccessCondition = `result.gate_status == "pass"`
+	return m
+}
+
+// A Datadog-side error when the evaluation starts follows onError, as for the
+// other sources. A setup error stays Error.
+func TestGateRun_StartErrorFollowsOnError(t *testing.T) {
+	cases := []struct {
+		onError string
+		status  int
+		want    v1alpha1.AnalysisPhase
+		class   string
+	}{
+		{"error", 500, v1alpha1.AnalysisPhaseError, "datadog"},
+		{"inconclusive", 500, v1alpha1.AnalysisPhaseInconclusive, "datadog"},
+		{"pass", 429, v1alpha1.AnalysisPhaseSuccessful, "datadog"},
+		{"pass", 403, v1alpha1.AnalysisPhaseError, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.onError+"/"+http.StatusText(tc.status), func(t *testing.T) {
+			srv := newGateServer(t)
+			srv.trigStatus, srv.trigBody = tc.status, `{"errors":["boom"]}`
+			g := newGatePlugin(t, srv, time.Now())
+			out := g.Run(&v1alpha1.AnalysisRun{}, gateMetricOnError(t, tc.onError))
+			assert.Equal(t, tc.want, out.Phase, out.Message)
+			assert.Contains(t, out.Message, "boom")
+			assert.Equal(t, tc.class, out.Metadata["error_class"])
+			assert.NotNil(t, out.FinishedAt)
+		})
+	}
+}
+
+// maxWait follows onError and keeps the evaluation metadata, so the AnalysisRun
+// still links to the evaluation in Datadog.
+func TestGateResume_MaxWaitFollowsOnError(t *testing.T) {
+	cases := []struct {
+		onError string
+		want    v1alpha1.AnalysisPhase
+	}{
+		{"error", v1alpha1.AnalysisPhaseError},
+		{"inconclusive", v1alpha1.AnalysisPhaseInconclusive},
+		{"pass", v1alpha1.AnalysisPhaseSuccessful},
+	}
+	for _, tc := range cases {
+		t.Run(tc.onError, func(t *testing.T) {
+			srv := newGateServer(t)
+			now := time.Now()
+			g := newGatePlugin(t, srv, now)
+			out := g.Resume(&v1alpha1.AnalysisRun{}, gateMetricOnError(t, tc.onError), runningGate(now.Add(-61*time.Minute)))
+			assert.Equal(t, tc.want, out.Phase, out.Message)
+			assert.Contains(t, out.Message, "no result within maxWait")
+			assert.Equal(t, "datadog", out.Metadata["error_class"])
+			assert.Equal(t, "ev-1", out.Metadata[datasource.MetaEvaluationID])
+			assert.Equal(t, "https://app.datadoghq.com/ci/deployment-gates/evaluations?id=ev-1", out.Metadata[datasource.MetaEvaluationURL])
+			assert.NotNil(t, out.FinishedAt)
+			assert.Nil(t, out.ResumeAt)
+		})
+	}
+}
+
 func TestGateResume_PassAndFailCallTheConditions(t *testing.T) {
 	for status, want := range map[string]v1alpha1.AnalysisPhase{
 		"pass": v1alpha1.AnalysisPhaseSuccessful,

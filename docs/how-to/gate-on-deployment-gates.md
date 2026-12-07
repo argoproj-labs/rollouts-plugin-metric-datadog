@@ -71,6 +71,6 @@ If you run `datadog-ci deployment gate` in a Job today:
 
 - Move the `--service`, `--env`, `--identifier` and `--version` values into the `gate` block, and the inline rules, if any, into `configuration`.
 - Drop the Job, its image and the API key Secret in the rollout namespace; the plugin uses its own credentials (see [About credentials](../explanation/credentials.md)).
-- `maxWait` replaces `--timeout` and has the same 3-hour default. If you set `consecutiveErrorLimit: 0` on the metric, `maxWait` is also the longest wait. Unlike `datadog-ci`'s default `--fail-on-error=false`, the plugin never passes a rollout on an error: a timeout or a Datadog error is an `Error` measurement.
+- `maxWait` replaces `--timeout` and has the same 3-hour default. If you set `consecutiveErrorLimit: 0` on the metric, `maxWait` is also the longest wait. Unlike `datadog-ci`'s default `--fail-on-error=false`, the plugin does not pass a rollout on an error by default. If `maxWait` ends or Datadog fails, the phase follows `onError`, which defaults to `Error`.
 
 For every field, see [Configuration reference](../reference/configuration.md#gate-source).

@@ -224,12 +224,14 @@ The measurement is asynchronous:
 
 A gate metric needs a `successCondition` or a `failureCondition`; without one, the measurement is `Error`.
 
-Errors fail closed; no Datadog problem passes or fails a rollout. The [`onError`](#datadog-errors-onerror) option does not apply to a gate, so a Datadog failure never turns a gate measurement `Inconclusive` or `Successful`:
+Errors follow the same rules as for the other sources. A Datadog failure follows [`onError`](#datadog-errors-onerror), and every other error is `Error`. No error gives `Failed`.
 
-- A `400`, `401`, `403` or `404` when the plugin starts the evaluation is an `Error` at once, and so is any other error at that point.
+- When the plugin starts the evaluation, a Datadog failure (`5xx`, `429` after SDK retries, timeout, or dropped connection) follows `onError`. Any other error, for example a `400`, `401`, `403`, or `404`, is `Error`.
 - While the plugin waits, a transient error (network, timeout, `5xx`, or `429` after SDK retries) keeps the measurement `Running`, and the plugin tries again 15 seconds later. Any other error ends it as `Error`.
 - If the result is still `404` 2 minutes after the measurement started, the measurement is `Error`. Datadog documents the `404` as lasting only a few seconds.
-- If no result arrives within `maxWait` of the measurement's start, the measurement is `Error`, with the evaluation URL in its message.
+- If no result arrives within `maxWait` of the measurement's start, the phase follows `onError`. The message holds the evaluation URL, and the metadata keeps `evaluation_id` and `evaluation_url`.
+
+Before you set `onError: pass` on a gate, make sure that every rule's `duration` is shorter than `maxWait`. If a rule runs longer, the gate never finishes in time, and every rollout passes without a check. The plugin logs a warning for such an inline rule. It cannot see the rules of a preconfigured gate.
 
 After an `Error`, Argo Rollouts runs the metric again, and the new measurement starts a new evaluation. The longest wait is therefore `maxWait × (consecutiveErrorLimit + 1)`. With the default limit of 4, that is five times `maxWait`. To make `maxWait` the longest wait, set `consecutiveErrorLimit: 0` on the gate metric.
 
@@ -247,7 +249,7 @@ For the `result` type of each source and the metadata keys of each measurement, 
 
 If a monitor or SLO source is in search mode and has neither a `service:` tag nor a `query`, the plugin logs a warning. For the reason, see [About rate limiting and caching](../explanation/rate-limiting.md#why-search-metrics-need-a-service-tag).
 
-For a gate, the plugin logs a warning for each inline `monitor` rule that does not set `options.fail_on_no_groups_found: true`, because Datadog passes such a rule when its query matches no monitors.
+For a gate, the plugin logs a warning for each inline `monitor` rule that does not set `options.fail_on_no_groups_found: true`, because Datadog passes such a rule when its query matches no monitors. It also logs a warning for each inline rule whose `duration` is longer than `maxWait`.
 
 ## Rate limit and cache defaults
 

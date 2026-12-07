@@ -208,3 +208,24 @@ func TestWarnings_GateMonitorRuleWithoutFailOnNoGroups(t *testing.T) {
 	assert.Contains(t, warns[1], `"false"`)
 	assert.Contains(t, warns[0], "fail_on_no_groups_found")
 }
+
+// A rule that runs longer than maxWait never finishes in time, so with onError
+// pass the gate passes every rollout without checking anything.
+func TestWarnings_GateRuleLongerThanMaxWait(t *testing.T) {
+	c, err := ParseConfig(metricWith(t, `{"gate":{"service":"s","env":"e","maxWait":"10m","configuration":{"rules":[
+		{"type":"monitor","name":"short","options":{"query":"service:s","duration":300,"fail_on_no_groups_found":true}},
+		{"type":"faulty_deployment_detection","name":"fdd","options":{"duration":900}}
+	]}}}`))
+	require.NoError(t, err)
+	warns := c.Warnings()
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], `"fdd"`)
+	assert.Contains(t, warns[0], "maxWait")
+
+	// The default maxWait (3h) is longer than the longest rule duration (2h).
+	c, err = ParseConfig(metricWith(t, `{"gate":{"service":"s","env":"e","configuration":{"rules":[
+		{"type":"faulty_deployment_detection","name":"fdd","options":{"duration":7200}}
+	]}}}`))
+	require.NoError(t, err)
+	assert.Empty(t, c.Warnings())
+}

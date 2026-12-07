@@ -181,6 +181,10 @@ func (g *RpcPlugin) startAsync(ctx context.Context, client *datadog.APIClient, c
 		return finish(metricutil.MarkMeasurementError(m, fmt.Errorf("the gate source needs a successCondition or failureCondition, for example result.gate_status == \"pass\"")))
 	}
 	meta, err := async.Start(ctx, client, cfg)
+	var te *ddinternal.TransientError
+	if errors.As(err, &te) {
+		return finish(onDatadogError(cfg.OnError, m, err))
+	}
 	if err != nil {
 		return finish(metricutil.MarkMeasurementError(m, err))
 	}
@@ -259,7 +263,11 @@ func (g *RpcPlugin) Resume(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Me
 			msg += "; see " + u
 		}
 		m.ResumeAt = nil
-		return finish(metricutil.MarkMeasurementError(m, errors.New(msg)))
+		// Datadog gave no answer in time, so the phase follows onError. Keep the
+		// evaluation metadata so the AnalysisRun still links to it.
+		out := onDatadogError(cfg.OnError, m, errors.New(msg))
+		out.Metadata = mergeMeta(m.Metadata, out.Metadata)
+		return finish(out)
 	}
 	m.Phase = v1alpha1.AnalysisPhaseRunning
 	m.ResumeAt = g.resumeAt()
