@@ -13,7 +13,7 @@ body:
     attributes:
       label: Plugin version
       description: The release tag in the plugin `location` URL of the `argo-rollouts-config` ConfigMap.
-      placeholder: v0.1.0
+      placeholder: v0.2.0
     validations:
       required: true
 

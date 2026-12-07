@@ -125,6 +125,8 @@ The plugin merges the tags in `tags` into the query's `{...}` scope brace. If th
 
 If the query returns no data, the result is `nil`. Otherwise, the result is a scalar `float64`. Use `result` in conditions.
 
+Datadog computes `formula` on its side. If one named query returns no data, the formula can still return a value. In a test, query `b` alone returned no data, but `(a - b) / a` returned `1`. A misspelled metric name in `b` then gives a passing result with no error. Before you use a formula in a gate, run each named query alone in the Datadog metrics explorer. Make sure that each one returns data.
+
 ```yaml
 successCondition: "result >= 0.95"
 ```
