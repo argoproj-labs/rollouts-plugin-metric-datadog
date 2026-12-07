@@ -43,6 +43,10 @@ type RpcPlugin struct {
 // gate evaluation result. Datadog recommends polling every 10 to 20 seconds.
 const gatePollInterval = 15 * time.Second
 
+// gateNotFoundLimit is how long Resume accepts a 404 for the evaluation result.
+// Datadog documents the 404 as lasting a few seconds after the trigger.
+const gateNotFoundLimit = 2 * time.Minute
+
 // InitPlugin is called once per plugin process. It wires the Kubernetes secret
 // getter, credential resolver, and source dispatcher.
 func (g *RpcPlugin) InitPlugin() types.RpcError {
@@ -209,9 +213,6 @@ func (g *RpcPlugin) Resume(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Me
 	if !ok {
 		return measurement
 	}
-	if metric.SuccessCondition == "" && metric.FailureCondition == "" {
-		return finish(metricutil.MarkMeasurementError(m, fmt.Errorf("the gate source needs a successCondition or failureCondition, for example result.gate_status == \"pass\"")))
-	}
 	maxWait, err := cfg.Gate.MaxWaitDuration()
 	if err != nil {
 		return finish(metricutil.MarkMeasurementError(m, err))
@@ -248,6 +249,10 @@ func (g *RpcPlugin) Resume(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Me
 		m.Metadata = mergeMeta(m.Metadata, progress.Result.Metadata)
 	}
 
+	if progress.Result.Metadata[datasource.MetaGateStatus] == "pending" && m.StartedAt != nil && g.timeNow().Sub(m.StartedAt.Time) > gateNotFoundLimit {
+		m.ResumeAt = nil
+		return finish(metricutil.MarkMeasurementError(m, fmt.Errorf("gate evaluation %s was not found in Datadog %s after it started", m.Metadata[datasource.MetaEvaluationID], gateNotFoundLimit)))
+	}
 	if m.StartedAt != nil && g.timeNow().Sub(m.StartedAt.Time) > maxWait {
 		msg := fmt.Sprintf("gate evaluation %s gave no result within maxWait %s", m.Metadata[datasource.MetaEvaluationID], maxWait)
 		if u := m.Metadata[datasource.MetaEvaluationURL]; u != "" {

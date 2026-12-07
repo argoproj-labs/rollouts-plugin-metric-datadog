@@ -207,6 +207,33 @@ func TestGateResume_WaitsWhileTheResultIsNotReady(t *testing.T) {
 	}
 }
 
+// Datadog documents the result 404 as lasting a few seconds after the trigger,
+// so a 404 that lasts minutes means the evaluation will never appear.
+func TestGateResume_NotFoundForTooLongIsAnError(t *testing.T) {
+	srv := newGateServer(t)
+	srv.setResult(404, `{"errors":["not found"]}`)
+	now := time.Now()
+	g := newGatePlugin(t, srv, now)
+	out := g.Resume(&v1alpha1.AnalysisRun{}, gateMetric(t), runningGate(now.Add(-3*time.Minute)))
+	assert.Equal(t, v1alpha1.AnalysisPhaseError, out.Phase)
+	assert.Contains(t, out.Message, "gate evaluation ev-1 was not found")
+	assert.NotNil(t, out.FinishedAt)
+	assert.Nil(t, out.ResumeAt)
+}
+
+// Once the result was found, a later transient error must not hit the
+// not-found limit, even though the metadata still says pending.
+func TestGateResume_TransientErrorAfterPendingKeepsWaiting(t *testing.T) {
+	srv := newGateServer(t)
+	srv.setResult(500, `{"errors":["Internal Server Error"]}`)
+	now := time.Now()
+	g := newGatePlugin(t, srv, now)
+	m := runningGate(now.Add(-3 * time.Minute))
+	m.Metadata[datasource.MetaGateStatus] = "pending"
+	out := g.Resume(&v1alpha1.AnalysisRun{}, gateMetric(t), m)
+	assert.Equal(t, v1alpha1.AnalysisPhaseRunning, out.Phase, out.Message)
+}
+
 func TestGateResume_InProgressShowsRuleProgress(t *testing.T) {
 	srv := newGateServer(t)
 	now := time.Now()
