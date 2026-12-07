@@ -12,6 +12,9 @@ spec:
     - name: deployment-gate
       # No interval: one measurement, which stays Running until Datadog
       # returns pass or fail (or maxWait ends it).
+      # Without this, Argo starts a new evaluation after each Error, up to
+      # 5 in total, so a stuck gate waits 5 x maxWait.
+      consecutiveErrorLimit: 0
       successCondition: result.gate_status == "pass"
       provider:
         plugin:

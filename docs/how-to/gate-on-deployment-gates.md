@@ -21,6 +21,7 @@ Before you start, install the plugin. See [Install the plugin](install.md). The 
         - name: version
       metrics:
         - name: deployment-gate
+          consecutiveErrorLimit: 0
           successCondition: result.gate_status == "pass"
           provider:
             plugin:
@@ -51,6 +52,8 @@ To use a gate that you already configured in Datadog, remove `configuration`. Th
 
 A gate metric needs a `successCondition` or a `failureCondition`. Without one, the measurement is `Error`: Argo Rollouts would otherwise mark every result `Successful`, including `fail`.
 
+Set `consecutiveErrorLimit: 0` on a gate metric. After an `Error` measurement, Argo Rollouts runs the metric again, and each new measurement starts a new evaluation. With the default limit of 4, a gate that gives no result waits five times `maxWait` before the analysis fails. With a limit of 0, the first `Error` ends the analysis. Datadog errors while the plugin waits do not count, because they keep the measurement `Running`.
+
 ## Make monitor rules fail when they match nothing
 
 By default, Datadog passes a monitor rule whose query matches no monitors. Set `fail_on_no_groups_found: true` in the rule's options to make it fail instead. The plugin logs a warning for each inline monitor rule that does not set it. Datadog applies the same default to the rules of a preconfigured gate, which the plugin cannot see.
@@ -68,6 +71,6 @@ If you run `datadog-ci deployment gate` in a Job today:
 
 - Move the `--service`, `--env`, `--identifier` and `--version` values into the `gate` block, and the inline rules, if any, into `configuration`.
 - Drop the Job, its image and the API key Secret in the rollout namespace; the plugin uses its own credentials (see [About credentials](../explanation/credentials.md)).
-- `maxWait` replaces `--timeout` and has the same 3-hour default. Unlike `datadog-ci`'s default `--fail-on-error=false`, the plugin never passes a rollout on an error: a timeout or a Datadog error is an `Error` measurement.
+- `maxWait` replaces `--timeout` and has the same 3-hour default. If you set `consecutiveErrorLimit: 0` on the metric, `maxWait` is also the longest wait. Unlike `datadog-ci`'s default `--fail-on-error=false`, the plugin never passes a rollout on an error: a timeout or a Datadog error is an `Error` measurement.
 
 For every field, see [Configuration reference](../reference/configuration.md#gate-source).

@@ -230,6 +230,8 @@ Errors fail closed; no Datadog problem passes or fails a rollout. The [`onError`
 - While the plugin waits, a transient error (network, timeout, `5xx`, or `429` after SDK retries) keeps the measurement `Running`, and the plugin tries again 15 seconds later. Any other error ends it as `Error`.
 - If no result arrives within `maxWait` of the measurement's start, the measurement is `Error`, with the evaluation URL in its message.
 
+After an `Error`, Argo Rollouts runs the metric again, and the new measurement starts a new evaluation. The longest wait is therefore `maxWait × (consecutiveErrorLimit + 1)`. With the default limit of 4, that is five times `maxWait`. To make `maxWait` the longest wait, set `consecutiveErrorLimit: 0` on the gate metric.
+
 Terminating the analysis ends a running gate measurement `Successful`, as for the `job` provider. Datadog has no API to cancel an evaluation, so it continues there and nothing acts on its result.
 
 The application key needs the `deployment_gates_evaluate` permission.
