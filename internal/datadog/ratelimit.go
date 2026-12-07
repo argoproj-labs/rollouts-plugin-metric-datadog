@@ -2,7 +2,9 @@ package datadog
 
 import (
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 
 	"golang.org/x/time/rate"
@@ -29,7 +31,7 @@ type Limiter struct {
 
 	mu         sync.Mutex
 	buckets    map[string]*rate.Limiter
-	pathBucket map[string]string // "METHOD path" -> X-RateLimit-Name learned from responses
+	pathBucket map[string]string // pathKey -> X-RateLimit-Name learned from responses
 }
 
 // NewLimiter builds a Limiter with the given options.
@@ -62,7 +64,7 @@ func (l *Limiter) Transport() http.RoundTripper {
 func (l *Limiter) LearnedBucket(method, path string) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.pathBucket[method+" "+path]
+	return l.pathBucket[pathKey(method, path)]
 }
 
 // bucketFor returns the rate.Limiter for the named bucket, creating it if needed.
@@ -98,7 +100,7 @@ func (l *Limiter) observe(resp *http.Response) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if resp.Request != nil {
-		l.pathBucket[pathKey(resp.Request)] = name // learn which bucket gates this endpoint
+		l.pathBucket[pathKey(resp.Request.Method, resp.Request.URL.Path)] = name // learn which bucket gates this endpoint
 	}
 	// Adapt the ceiling: limit/period * budgetFraction.
 	if limit > 0 && period > 0 {
@@ -115,7 +117,22 @@ func (l *Limiter) observe(resp *http.Response) {
 	}
 }
 
-func pathKey(req *http.Request) string { return req.Method + " " + req.URL.Path }
+// idSegment matches a path segment that is an ID: hex digits and dashes with at
+// least one digit, such as a monitor id, an SLO id, or a UUID. Words such as
+// "v1" or "search" do not match.
+var idSegment = regexp.MustCompile(`^[0-9a-fA-F-]*[0-9][0-9a-fA-F-]*$`)
+
+// pathKey returns "METHOD path" with each ID segment replaced by "{id}", so
+// one learned bucket covers every ID of an endpoint and the map stays bounded.
+func pathKey(method, path string) string {
+	segs := strings.Split(path, "/")
+	for i, seg := range segs {
+		if idSegment.MatchString(seg) {
+			segs[i] = "{id}"
+		}
+	}
+	return method + " " + strings.Join(segs, "/")
+}
 
 // limitRT is the http.RoundTripper that enforces concurrency + rate limits.
 type limitRT struct {

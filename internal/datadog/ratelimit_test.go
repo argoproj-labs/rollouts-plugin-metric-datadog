@@ -95,3 +95,36 @@ func TestLimiter_DisabledIsPassthrough(t *testing.T) {
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 }
+
+// A path segment that is an ID (a number, a hex SLO id, a UUID) must not make a
+// new map entry: the learned bucket covers every ID on the same endpoint, and
+// the map stays bounded however many IDs the controller sees.
+func TestLimiter_LearnsOneBucketPerEndpointAcrossIDs(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Name", "by_id")
+		w.WriteHeader(200)
+	}))
+	defer ts.Close()
+	l := NewLimiter(LimiterOptions{Enabled: true, DefaultRPS: 1000, MaxConcurrent: 4})
+	client := &http.Client{Transport: l.Transport()}
+
+	for _, p := range []string{
+		"/api/v1/monitor/123",
+		"/api/v1/slo/0123456789abcdef0123456789abcdef/history",
+		"/api/v2/deployments/gates/evaluation/1cc1ca22-67e5-4d0d-8ac9-9e3a940116a5",
+	} {
+		resp, err := client.Get(ts.URL + p)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+	}
+
+	assert.Equal(t, "by_id", l.LearnedBucket(http.MethodGet, "/api/v1/monitor/456"))
+	assert.Equal(t, "by_id", l.LearnedBucket(http.MethodGet, "/api/v1/slo/fedcba9876543210fedcba9876543210/history"))
+	assert.Equal(t, "by_id", l.LearnedBucket(http.MethodGet, "/api/v2/deployments/gates/evaluation/00000000-0000-0000-0000-000000000001"))
+	// Segments that are words, including version segments, stay as they are.
+	assert.Equal(t, "", l.LearnedBucket(http.MethodGet, "/api/v2/monitor/123"))
+	assert.Equal(t, "", l.LearnedBucket(http.MethodGet, "/api/v1/monitor/search"))
+	l.mu.Lock()
+	assert.Len(t, l.pathBucket, 3)
+	l.mu.Unlock()
+}
