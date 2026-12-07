@@ -14,14 +14,14 @@ metadata:
 data:
   metricProviderPlugins: |-
     - name: "argoproj-labs/rollouts-plugin-metric-datadog"
-      location: "https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases/download/v0.1.0/rollouts-plugin-metric-datadog-linux-amd64"
+      location: "https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases/download/v0.2.0/rollouts-plugin-metric-datadog-linux-amd64"
       sha256: "<sha256 of the binary>"
 ```
 
 If your controller nodes are arm64, use the `linux-arm64` binary. To get the checksum, copy the line for your binary from the `checksums.txt` file of the release. Run this command to print it:
 
 ```bash
-curl -sL https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases/download/v0.1.0/checksums.txt | grep linux-amd64
+curl -sL https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases/download/v0.2.0/checksums.txt | grep linux-amd64
 ```
 
 Releases before v0.2.0 have no `checksums.txt`. For those releases, download the binary and run `sha256sum` on it.
@@ -31,7 +31,7 @@ After you apply the ConfigMap, restart the controller.
 At start, the controller downloads the binary and logs these lines:
 
 ```
-Downloading plugin argoproj-labs/rollouts-plugin-metric-datadog from: https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases/download/v0.1.0/rollouts-plugin-metric-datadog-linux-amd64
+Downloading plugin argoproj-labs/rollouts-plugin-metric-datadog from: https://github.com/argoproj-labs/rollouts-plugin-metric-datadog/releases/download/v0.2.0/rollouts-plugin-metric-datadog-linux-amd64
 Download complete, it took 1.150479554s
 ```
 
