@@ -227,7 +227,7 @@ A gate metric needs a `successCondition` or a `failureCondition`; without one, t
 Errors fail closed; no Datadog problem passes or fails a rollout. The [`onError`](#datadog-errors-onerror) option does not apply to a gate, so a Datadog failure never turns a gate measurement `Inconclusive` or `Successful`:
 
 - A `400`, `401`, `403` or `404` when the plugin starts the evaluation is an `Error` at once, and so is any other error at that point.
-- While the plugin waits, a transient error (network, timeout, `5xx`, or `429` after SDK retries) keeps the measurement `Running`, and the plugin tries again 15 seconds later. A `400`, `401` or `403` ends it as `Error`.
+- While the plugin waits, a transient error (network, timeout, `5xx`, or `429` after SDK retries) keeps the measurement `Running`, and the plugin tries again 15 seconds later. Any other error ends it as `Error`.
 - If no result arrives within `maxWait` of the measurement's start, the measurement is `Error`, with the evaluation URL in its message.
 
 Terminating the analysis ends a running gate measurement `Successful`, as for the `job` provider. Datadog has no API to cancel an evaluation, so it continues there and nothing acts on its result.

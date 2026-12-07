@@ -190,9 +190,9 @@ func (g *RpcPlugin) startAsync(ctx context.Context, client *datadog.APIClient, c
 // other sources, which finish in Run, it returns the measurement unchanged.
 //
 // Errors fail closed: a result that cannot be read never passes or fails the
-// rollout. Transient errors (network, timeouts, 5xx, 429 after SDK retries)
-// keep the measurement Running until maxWait; a response that retrying cannot
-// fix (400, 401, 403) ends it as Error.
+// rollout. Errors that show Datadog is unavailable (ddinternal.TransientError:
+// network, timeouts, 5xx, 429 after SDK retries) keep the measurement Running
+// until maxWait; any other error ends it as Error.
 func (g *RpcPlugin) Resume(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Metric, measurement v1alpha1.Measurement) v1alpha1.Measurement {
 	cfg, err := config.ParseConfig(metric)
 	if err != nil || cfg.Source() != "gate" {
@@ -225,8 +225,9 @@ func (g *RpcPlugin) Resume(analysisRun *v1alpha1.AnalysisRun, metric v1alpha1.Me
 	if err == nil {
 		progress, err = async.Poll(ctx, client, cfg, m.Metadata)
 	}
+	var te *ddinternal.TransientError
 	switch {
-	case err != nil && (datasource.IsSetupError(err) || m.Metadata[datasource.MetaEvaluationID] == ""):
+	case err != nil && !errors.As(err, &te):
 		return finish(metricutil.MarkMeasurementError(m, err))
 	case err != nil:
 		g.LogCtx.Warnf("gate evaluation %s: %v; trying again", m.Metadata[datasource.MetaEvaluationID], err)

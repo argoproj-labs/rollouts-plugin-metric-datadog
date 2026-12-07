@@ -3,6 +3,7 @@ package datasource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -119,15 +120,16 @@ func TestGate_TriggerErrors(t *testing.T) {
 		name   string
 		status int
 		body   string
-		setup  bool
-		want   string
+		// transient: Datadog is unavailable, so the plugin may try again.
+		transient bool
+		want      string
 	}{
-		{"bad rule", 400, `{"errors":[{"title":"Bad Request","detail":"options.query and options.monitor_ids are mutually exclusive"}]}`, true, "mutually exclusive"},
-		{"unauthorized", 401, `{"errors":["Unauthorized"]}`, true, "HTTP 401: Unauthorized"},
-		{"forbidden", 403, `{"errors":["Forbidden"]}`, true, "HTTP 403"},
-		{"no gate", 404, `{"errors":[{"detail":"no gate found for service checkout, env production, and identifier default"}]}`, true, "no gate found for service checkout"},
-		{"rate limited", 429, `{"errors":["Too many requests"]}`, false, "HTTP 429"},
-		{"server error", 500, `{"errors":["Internal Server Error"]}`, false, "HTTP 500"},
+		{"bad rule", 400, `{"errors":[{"title":"Bad Request","detail":"options.query and options.monitor_ids are mutually exclusive"}]}`, false, "mutually exclusive"},
+		{"unauthorized", 401, `{"errors":["Unauthorized"]}`, false, "HTTP 401: Unauthorized"},
+		{"forbidden", 403, `{"errors":["Forbidden"]}`, false, "HTTP 403"},
+		{"no gate", 404, `{"errors":[{"detail":"no gate found for service checkout, env production, and identifier default"}]}`, false, "no gate found for service checkout"},
+		{"rate limited", 429, `{"errors":["Too many requests"]}`, true, "HTTP 429"},
+		{"server error", 500, `{"errors":["Internal Server Error"]}`, true, "HTTP 500"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -141,7 +143,8 @@ func TestGate_TriggerErrors(t *testing.T) {
 			_, err := gateSource{}.Start(ctx, client, gateConfig(""))
 			require.Error(t, err)
 			assert.ErrorContains(t, err, tc.want)
-			assert.Equal(t, tc.setup, IsSetupError(err))
+			var te *ddinternal.TransientError
+			assert.Equal(t, tc.transient, errors.As(err, &te))
 		})
 	}
 }
@@ -211,14 +214,15 @@ func TestGate_Poll(t *testing.T) {
 
 func TestGate_PollErrors(t *testing.T) {
 	cases := []struct {
-		name   string
-		status int
-		body   string
-		setup  bool
-		want   string
+		name      string
+		status    int
+		body      string
+		transient bool
+		want      string
 	}{
-		{"forbidden", 403, `{"errors":["Forbidden"]}`, true, "HTTP 403"},
-		{"server error", 502, `bad gateway`, false, "HTTP 502: bad gateway"},
+		{"forbidden", 403, `{"errors":["Forbidden"]}`, false, "HTTP 403"},
+		{"conflict", 409, `{"errors":["Conflict"]}`, false, "HTTP 409"},
+		{"server error", 502, `bad gateway`, true, "HTTP 502: bad gateway"},
 		{"unknown status", 200, `{"data":{"attributes":{"gate_status":"skipped"}}}`, false, `unknown gate_status "skipped"`},
 		{"not json", 200, `<html>`, false, "invalid response"},
 	}
@@ -232,7 +236,8 @@ func TestGate_PollErrors(t *testing.T) {
 			client, ctx := gateClient(t, ts)
 			_, err := gateSource{}.Poll(ctx, client, gateConfig(""), map[string]string{MetaEvaluationID: "ev-1"})
 			assert.ErrorContains(t, err, tc.want)
-			assert.Equal(t, tc.setup, IsSetupError(err))
+			var te *ddinternal.TransientError
+			assert.Equal(t, tc.transient, errors.As(err, &te))
 		})
 	}
 }

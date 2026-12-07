@@ -11,6 +11,7 @@ import (
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/argoproj-labs/rollouts-plugin-metric-datadog/internal/config"
+	ddinternal "github.com/argoproj-labs/rollouts-plugin-metric-datadog/internal/datadog"
 )
 
 // Gate statuses returned by the evaluation result endpoint.
@@ -51,34 +52,6 @@ type Progress struct {
 	Result Result
 }
 
-// APIError is an HTTP error response from Datadog.
-type APIError struct {
-	Op         string
-	StatusCode int
-	Message    string
-}
-
-func (e *APIError) Error() string {
-	if e.Message == "" {
-		return fmt.Sprintf("datadog %s: HTTP %d", e.Op, e.StatusCode)
-	}
-	return fmt.Sprintf("datadog %s: HTTP %d: %s", e.Op, e.StatusCode, e.Message)
-}
-
-// IsSetupError reports whether err is a Datadog response that retrying cannot
-// fix: a bad request, missing or insufficient credentials, or a missing gate.
-func IsSetupError(err error) bool {
-	var apiErr *APIError
-	if !errors.As(err, &apiErr) {
-		return false
-	}
-	switch apiErr.StatusCode {
-	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
-		return true
-	}
-	return false
-}
-
 // gateSource runs a Datadog Deployment Gate evaluation. It calls the two
 // endpoints with raw JSON through the SDK's low-level client rather than the
 // typed DeploymentGatesApi: the typed inline rule model drops options such as
@@ -103,24 +76,24 @@ func (gateSource) Start(ctx context.Context, client *datadog.APIClient, cfg *con
 	if err != nil {
 		return nil, err
 	}
-	status, respBody, err := callGateAPI(ctx, client, http.MethodPost, gateTriggerOp, gateTriggerPath, body)
+	resp, respBody, err := callGateAPI(ctx, client, http.MethodPost, gateTriggerOp, gateTriggerPath, body)
 	if err != nil {
-		return nil, fmt.Errorf("datadog trigger gate evaluation: %w", err)
+		return nil, ddinternal.MarkTransient(fmt.Errorf("datadog trigger gate evaluation: %w", err), resp)
 	}
-	if status >= 300 {
-		return nil, &APIError{Op: "trigger gate evaluation", StatusCode: status, Message: errorMessage(respBody)}
+	if resp.StatusCode >= 300 {
+		return nil, ddinternal.MarkTransient(statusError("trigger gate evaluation", resp.StatusCode, respBody), resp)
 	}
-	var resp struct {
+	var parsed struct {
 		Data struct {
 			Attributes struct {
 				EvaluationID string `json:"evaluation_id"`
 			} `json:"attributes"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(respBody, &resp); err != nil {
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
 		return nil, fmt.Errorf("datadog trigger gate evaluation: invalid response: %w", err)
 	}
-	id := resp.Data.Attributes.EvaluationID
+	id := parsed.Data.Attributes.EvaluationID
 	if id == "" {
 		return nil, errors.New("datadog trigger gate evaluation: response has no evaluation_id")
 	}
@@ -132,26 +105,26 @@ func (gateSource) Poll(ctx context.Context, client *datadog.APIClient, _ *config
 	if id == "" {
 		return Progress{}, errors.New("measurement metadata has no evaluation_id")
 	}
-	status, respBody, err := callGateAPI(ctx, client, http.MethodGet, gateResultOp, gateTriggerPath+"/"+url.PathEscape(id), nil)
+	resp, respBody, err := callGateAPI(ctx, client, http.MethodGet, gateResultOp, gateTriggerPath+"/"+url.PathEscape(id), nil)
 	if err != nil {
-		return Progress{}, fmt.Errorf("datadog get gate evaluation result: %w", err)
+		return Progress{}, ddinternal.MarkTransient(fmt.Errorf("datadog get gate evaluation result: %w", err), resp)
 	}
-	if status == http.StatusNotFound {
+	if resp.StatusCode == http.StatusNotFound {
 		// The result can be missing for a few seconds after the trigger.
 		return Progress{Result: Result{Metadata: map[string]string{MetaGateStatus: "pending"}}}, nil
 	}
-	if status >= 300 {
-		return Progress{}, &APIError{Op: "get gate evaluation result", StatusCode: status, Message: errorMessage(respBody)}
+	if resp.StatusCode >= 300 {
+		return Progress{}, ddinternal.MarkTransient(statusError("get gate evaluation result", resp.StatusCode, respBody), resp)
 	}
-	var resp struct {
+	var parsed struct {
 		Data struct {
 			Attributes map[string]interface{} `json:"attributes"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(respBody, &resp); err != nil {
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
 		return Progress{}, fmt.Errorf("datadog get gate evaluation result: invalid response: %w", err)
 	}
-	attrs := resp.Data.Attributes
+	attrs := parsed.Data.Attributes
 	if attrs == nil {
 		return Progress{}, errors.New("datadog get gate evaluation result: response has no attributes")
 	}
@@ -223,12 +196,12 @@ func gateMetadata(attrs map[string]interface{}) map[string]string {
 }
 
 // callGateAPI sends one request through the SDK's client and returns the
-// status code and body. Only transport failures are errors; the caller reads
-// the status.
-func callGateAPI(ctx context.Context, client *datadog.APIClient, method, operation, path string, body []byte) (int, []byte, error) {
+// response and its body. Only transport failures are errors; the caller reads
+// the status. The response can be non-nil with an error, for MarkTransient.
+func callGateAPI(ctx context.Context, client *datadog.APIClient, method, operation, path string, body []byte) (*http.Response, []byte, error) {
 	basePath, err := client.Cfg.ServerURLWithContext(ctx, operation)
 	if err != nil {
-		return 0, nil, err
+		return nil, nil, err
 	}
 	headers := map[string]string{"Accept": "application/json"}
 	var postBody interface{}
@@ -238,7 +211,7 @@ func callGateAPI(ctx context.Context, client *datadog.APIClient, method, operati
 	}
 	if client.Cfg.DelegatedTokenConfig != nil {
 		if err := datadog.UseDelegatedTokenAuth(ctx, &headers, client.Cfg.DelegatedTokenConfig); err != nil {
-			return 0, nil, err
+			return nil, nil, err
 		}
 	} else {
 		datadog.SetAuthKeys(ctx, &headers,
@@ -248,17 +221,25 @@ func callGateAPI(ctx context.Context, client *datadog.APIClient, method, operati
 	}
 	req, err := client.PrepareRequest(ctx, basePath+path, method, postBody, headers, url.Values{}, url.Values{}, nil)
 	if err != nil {
-		return 0, nil, err
+		return nil, nil, err
 	}
 	resp, err := client.CallAPI(req)
 	if err != nil {
-		return 0, nil, err
+		return resp, nil, err
 	}
 	respBody, err := datadog.ReadBody(resp)
 	if err != nil {
-		return 0, nil, err
+		return resp, nil, err
 	}
-	return resp.StatusCode, respBody, nil
+	return resp, respBody, nil
+}
+
+// statusError is a Datadog error response, with the messages from its body.
+func statusError(op string, status int, body []byte) error {
+	if msg := errorMessage(body); msg != "" {
+		return fmt.Errorf("datadog %s: HTTP %d: %s", op, status, msg)
+	}
+	return fmt.Errorf("datadog %s: HTTP %d", op, status)
 }
 
 // errorMessage returns the messages of a Datadog error body, which holds

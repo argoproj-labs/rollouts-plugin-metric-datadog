@@ -228,6 +228,34 @@ func TestGateResume_SetupErrorIsAnError(t *testing.T) {
 	assert.NotNil(t, out.FinishedAt)
 }
 
+// Only an error that shows Datadog is unavailable keeps the wait going; any
+// other error fails closed at once instead of waiting for maxWait.
+func TestGateResume_NonTransientErrorIsAnError(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"conflict", 409, `{"errors":["Conflict"]}`, "HTTP 409"},
+		{"unknown gate_status", 200, `{"data":{"attributes":{"gate_status":"skipped"}}}`, `unknown gate_status "skipped"`},
+		{"not json", 200, `<html>`, "invalid response"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newGateServer(t)
+			srv.setResult(tc.status, tc.body)
+			now := time.Now()
+			g := newGatePlugin(t, srv, now)
+			out := g.Resume(&v1alpha1.AnalysisRun{}, gateMetric(t), runningGate(now))
+			assert.Equal(t, v1alpha1.AnalysisPhaseError, out.Phase)
+			assert.Contains(t, out.Message, tc.want)
+			assert.NotNil(t, out.FinishedAt)
+			assert.Nil(t, out.ResumeAt)
+		})
+	}
+}
+
 func TestGateResume_MaxWaitEndsTheWait(t *testing.T) {
 	srv := newGateServer(t)
 	now := time.Now()
