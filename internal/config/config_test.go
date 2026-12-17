@@ -54,6 +54,10 @@ func TestValidate_MetricsFieldRules(t *testing.T) {
 	// aggregator is v2-only
 	_, err = ParseConfig(metricWith(t, `{"metrics":{"query":"x","apiVersion":"v1","aggregator":"last"}}`))
 	assert.ErrorContains(t, err, "aggregator")
+
+	// queries is v2-only; the v1 API takes a single query
+	_, err = ParseConfig(metricWith(t, `{"metrics":{"queries":{"a":"x"},"apiVersion":"v1"}}`))
+	assert.ErrorContains(t, err, "metrics.queries is valid only for apiVersion v2")
 }
 
 func TestValidate_TagsWithByIDRejected(t *testing.T) {
