@@ -237,6 +237,9 @@ func (c *Config) validateMetrics() error {
 	if hasQuery == hasQueries {
 		return fmt.Errorf("metrics requires exactly one of query or queries")
 	}
+	if hasQueries && m.APIVersion != "v2" {
+		return fmt.Errorf("metrics.queries is valid only for apiVersion v2")
+	}
 	if m.Formula != "" && !hasQueries {
 		return fmt.Errorf("metrics.formula requires queries")
 	}
