@@ -158,7 +158,7 @@ provider:
 
 The plugin applies these validation rules:
 - Exactly one of `metrics`/`monitor`/`slo`/`apm`/`logs` must be present. `apm`/`logs` are Phase 2 (see §13).
-- For `metrics`, exactly one of `query`/`queries` must be present. `formula` requires `queries`. `>1` query requires `formula`. `aggregator` is valid only for v2. `apiVersion` ∈ {v1, v2} (default v2).
+- For `metrics`, exactly one of `query`/`queries` must be present. `queries` is valid only for v2. `formula` requires `queries`. `>1` query requires `formula`. `aggregator` is valid only for v2. `apiVersion` ∈ {v1, v2} (default v2).
 - If `tags` are combined with a by-id mode (`monitor.id`/`slo.id`), validation rejects them (§7.4).
 - `secretRef.namespaced: true` requires a non-empty `name`. If the name is empty, validation rejects the configuration, because there is no fallback.
 - If a template sets `address`, validation rejects it. Only the Secret `address` key or `DD_ADDRESS` can override `site`, so a template author cannot send the keys to another host.
