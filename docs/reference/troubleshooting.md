@@ -15,6 +15,7 @@ In the tables, `<ns>`, `<name>`, and similar words stand for values from your co
 | `tags cannot be combined with a by-id mode (monitor.id/slo.id); use search mode for tag filtering` | The metric sets `tags` and `monitor.id` or `slo.id`. | Remove `tags`, or remove the `id` to use search mode. |
 | `metrics.apiVersion must be v1 or v2, got "<value>"` | `metrics.apiVersion` has another value. | Set `v1` or `v2`, or remove the field to use `v2`. |
 | `metrics requires exactly one of query or queries` | The `metrics` block has both `query` and `queries`, or neither. | Keep one of the two. |
+| `metrics.queries is valid only for apiVersion v2` | `queries` is set with `apiVersion: v1`. | Use a single `query`, or use `v2`. |
 | `metrics.formula requires queries` | `metrics.formula` is set together with `query`. | Move the query into `queries`, or remove `formula`. |
 | `metrics with more than one query requires a formula` | `queries` has two or more entries, and `formula` is empty. | Add a `formula` that combines the named queries. |
 | `metrics.aggregator is valid only for apiVersion v2` | `aggregator` is set with `apiVersion: v1`. | Remove `aggregator`, or use `v2`. |
