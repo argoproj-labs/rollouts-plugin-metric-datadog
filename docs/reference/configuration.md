@@ -121,7 +121,7 @@ metrics:
   interval: "5m"          # Query window width. Default: 5m. Supports Go durations and "Nd" for days.
 ```
 
-The plugin merges the tags in `tags` into the query's `{...}` scope brace. If the query has no scope brace, the plugin appends the tags. For `query`, the merge applies to the raw string. For `queries`, the merge applies to each named query independently.
+The plugin merges the tags in `tags` into the query's `{...}` scope brace. If the query has no scope brace, the plugin adds one after the metric name, before any `.as_count()`-style function or `by {...}` grouping. For `query`, the merge applies to the raw string. For `queries`, the merge applies to each named query independently.
 
 If the query returns no data, the result is `nil`. Otherwise, the result is a scalar `float64`. Use `result` in conditions.
 
